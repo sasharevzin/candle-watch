@@ -1,6 +1,6 @@
 {
   "name": "candle-watch",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Minimal desktop app: candlestick chart, live feed and a watchlist (with TradingView watchlist import)",
   "main": "src/main.js",
   "scripts": {
