@@ -7,7 +7,6 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-app.commandLine.appendSwitch("no-sandbox"); // CI containers lack the setuid sandbox helper
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "candle-watch-smoke-"));
 app.setPath("userData", tmp);
 fs.writeFileSync(
