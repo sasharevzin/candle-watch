@@ -40,26 +40,26 @@
     </div>
 
     <aside id="sidebar">
-      <div id="tv">
-        <div id="tv-buttons">
-          <button id="tv-connect">Connect TradingView watchlist</button>
-          <button id="tv-file" title="Import a .txt file from TradingView's watchlist menu, Export list">Import file</button>
-        </div>
-        <div id="tv-connected" hidden>
-          <select id="tv-lists"></select>
-          <button id="tv-sync">Sync</button>
-          <button id="tv-logout">Sign out</button>
-        </div>
-        <div id="tv-msg"></div>
-      </div>
       <div id="wl-head">
         <span>Symbol</span><span>Last</span><span>Chg%</span><span title="Pre-market / after-hours change">Ext</span>
       </div>
       <ul id="watchlist"></ul>
       <div id="add-error"></div>
-      <form id="add-form">
-        <input id="add-input" placeholder="Add symbol (AAPL, BTCUSDT)" autocomplete="off" spellcheck="false" />
-      </form>
+      <div id="tv">
+        <div id="tv-msg"></div>
+        <div id="tv-connected" hidden>
+          <select id="tv-lists"></select>
+          <button id="tv-sync">Sync</button>
+          <button id="tv-logout">Sign out</button>
+        </div>
+        <div id="tv-buttons">
+          <form id="add-form">
+            <input id="add-input" placeholder="Add symbol (AAPL)" autocomplete="off" spellcheck="false" />
+          </form>
+          <button id="tv-file" title="Import a .txt file from TradingView's watchlist menu, Export list">Import</button>
+          <button id="tv-connect" title="Connect your TradingView account watchlists">TradingView</button>
+        </div>
+      </div>
     </aside>
 
     <script src="../node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>

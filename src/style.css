@@ -45,7 +45,7 @@ body {
   width: 340px; display: flex; flex-direction: column;
   border-left: 1px solid #2a2e39; background: #1e222d;
 }
-#add-form { padding: 8px; }
+#add-form { flex: 1; min-width: 0; }
 #add-input {
   width: 100%; padding: 7px 10px; border-radius: 4px;
   background: #131722; border: 1px solid #2a2e39; color: inherit; font: inherit;
@@ -53,7 +53,6 @@ body {
 }
 #add-input:focus { outline: none; border-color: #2962ff; }
 #add-input::placeholder { text-transform: none; color: #787b86; }
-#add-form { border-top: 1px solid #2a2e39; }
 #add-error { color: #f23645; font-size: 12px; padding: 0 10px; min-height: 0; }
 #add-error:not(:empty) { padding-top: 6px; }
 
@@ -90,7 +89,7 @@ body {
 #zoom { display: flex; gap: 2px; }
 #zoom button { min-width: 30px; font-size: 15px; }
 
-#tv { padding: 8px 8px 0; display: flex; flex-direction: column; gap: 6px; }
+#tv { padding: 8px; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid #2a2e39; }
 #tv button, #tv select {
   background: #2a2e39; color: #d1d4dc; border: 0; border-radius: 4px;
   padding: 6px 10px; font: inherit; cursor: pointer;
@@ -98,8 +97,8 @@ body {
 #tv button:hover { background: #363a45; }
 #tv-connect { background: #2962ff !important; color: #fff !important; }
 #tv-connected, #tv-buttons { display: flex; gap: 6px; }
-#tv-connect { flex: 1; }
 #tv-lists { flex: 1; min-width: 0; }
-#tv-msg { font-size: 12px; color: #787b86; min-height: 0; }
+#tv-msg { font-size: 12px; color: #787b86; }
+#tv-msg:empty { display: none; }
 #tv-msg.err { color: #f23645; }
 #status.live::before { content: "\25CF "; color: #26a69a; }
