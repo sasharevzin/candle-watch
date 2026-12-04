@@ -152,7 +152,10 @@ app.whenReady().then(async () => {
     }`);
     await wait(300);
     const after = await js("chart.timeScale().getVisibleLogicalRange()");
-    assert.ok(after.to - after.from < (before.to - before.from) / 2, `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+    const sizes = await js(
+      "JSON.stringify({ win: [innerWidth, innerHeight], chart: [document.getElementById('chart').clientWidth, document.getElementById('chart').clientHeight], axis: chart.priceScale('right').width(), rect: document.getElementById('zoom-rect').style.cssText })"
+    );
+    assert.ok(after.to - after.from < (before.to - before.from) / 2, `${JSON.stringify(before)} -> ${JSON.stringify(after)} ${sizes}`);
     assert.strictEqual(await js("boxMode"), false);
   });
 
