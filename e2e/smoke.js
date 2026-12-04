@@ -7,6 +7,11 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
+// Under xvfb on CI the window counts as hidden; without these Chromium never paints the chart.
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "candle-watch-smoke-"));
 app.setPath("userData", tmp);
 fs.writeFileSync(
@@ -80,6 +85,7 @@ app.whenReady().then(async () => {
   await until(() => BrowserWindow.getAllWindows().length, "window");
   const win = BrowserWindow.getAllWindows()[0];
   const wc = win.webContents;
+  wc.setBackgroundThrottling(false);
   wc.on("console-message", (e) => {
     if (e.level === "error") errors.push(e.message);
   });
