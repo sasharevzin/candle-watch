@@ -60,6 +60,12 @@
         "AppImage"
       ],
       "category": "Office"
+    },
+    "nsis": {
+      "artifactName": "CandleWatch-Setup-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "CandleWatch-${version}-win-portable-${arch}.${ext}"
     }
   }
 }

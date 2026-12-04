@@ -17,8 +17,8 @@ any other tooling is needed.
 |---|---|---|
 | macOS (Apple Silicon) | `CandleWatch-<version>-mac-arm64.dmg` | Open the dmg, drag the app to Applications |
 | macOS (Intel) | `CandleWatch-<version>-mac-x64.dmg` | Same as above |
-| Windows | `CandleWatch-<version>-win-x64.exe` | Run the installer |
-| Windows (no install) | the `portable` `.exe` | Double click, nothing is installed |
+| Windows | `CandleWatch-Setup-<version>-x64.exe` | Run the installer |
+| Windows (no install) | `CandleWatch-<version>-win-portable-x64.exe` | Double click, nothing is installed |
 | Linux | `CandleWatch-<version>-linux-x86_64.AppImage` | `chmod +x` it, then run it |
 
 ### macOS first launch
