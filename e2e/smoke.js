@@ -114,8 +114,7 @@ app.whenReady().then(async () => {
   });
 
   await check("default view shows only the latest day", async () => {
-    const r = await js("chart.timeScale().getVisibleLogicalRange()");
-    assert.ok(r && r.to > timestamp.length - 1, JSON.stringify(r));
+    await until(async () => (await js("chart.timeScale().getVisibleLogicalRange()"))?.to > timestamp.length - 1, "the latest-day view");
   });
 
   await check("legend shows OHLC", async () => {
@@ -142,10 +141,12 @@ app.whenReady().then(async () => {
     for (const s of ["vol", "vwap", "ma"]) await js(`document.querySelector('[data-study=${s}]').click()`);
   });
 
+  const range = () => js("chart.timeScale().getVisibleLogicalRange()");
+
   await check("box zoom narrows the visible range", async () => {
     await js("document.getElementById('zoom-fit').click()");
-    await wait(200);
-    const before = await js("chart.timeScale().getVisibleLogicalRange()");
+    await until(async () => (await range()).from < 1, "Fit to show all bars"); // ranges apply on a later frame
+    const before = await range();
     await js("document.getElementById('zoom-box').click()");
     // DOM events, not OS input: OS input does not reach the window under xvfb on CI
     await js(`{
@@ -156,20 +157,16 @@ app.whenReady().then(async () => {
       at("mousemove", w * 0.3, window);
       at("mouseup", w * 0.4, window);
     }`);
-    await wait(300);
-    const after = await js("chart.timeScale().getVisibleLogicalRange()");
-    const sizes = await js(
-      "(async () => JSON.stringify({ vis: document.visibilityState, raf: await Promise.race([new Promise(r => requestAnimationFrame(() => r(true))), new Promise(r => setTimeout(() => r(false), 500))]), canvases: [...document.querySelectorAll('#chart canvas')].map(c => c.width + 'x' + c.height).join(' '), win: [innerWidth, innerHeight], chart: [document.getElementById('chart').clientWidth, document.getElementById('chart').clientHeight], axis: chart.priceScale('right').width(), rect: document.getElementById('zoom-rect').style.cssText }))()"
-    );
-    assert.ok(after.to - after.from < (before.to - before.from) / 2, `${JSON.stringify(before)} -> ${JSON.stringify(after)} ${sizes}`);
+    await until(async () => {
+      const r = await range();
+      return r.to - r.from < (before.to - before.from) / 2;
+    }, "the zoomed range");
     assert.strictEqual(await js("boxMode"), false);
   });
 
   await check("Today button restores the latest-day view", async () => {
     await js("document.getElementById('zoom-today').click()");
-    await wait(200); // the chart applies a new range on its next frame
-    const r = await js("chart.timeScale().getVisibleLogicalRange()");
-    assert.ok(r.to > timestamp.length - 1, JSON.stringify(r));
+    await until(async () => (await range()).to > timestamp.length - 1, "the latest-day view");
   });
 
   await check("TradingView export file import replaces the watchlist", async () => {
