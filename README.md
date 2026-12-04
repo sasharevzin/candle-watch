@@ -15,7 +15,7 @@ Built with Electron and TradingView's open-source
 ## Download
 
 Grab the dmg for your Mac from the
-[latest release](https://github.com/sasharevzin/candle-watch/releases/latest). No Node.js or
+[latest release](https://github.com/sasharevzin/candle-watch-releases/releases/latest). No Node.js or
 any other tooling is needed. Releases are built for macOS only; Windows and Linux users can
 build it themselves (see below).
 
@@ -136,8 +136,11 @@ Output goes to `dist/`. Each build target must be run on its own OS.
 
 ## Releasing
 
-`.github/workflows/release.yml` builds the macOS dmg (arm64 and x64) on GitHub Actions, uploads
-it and publishes the release. Installed apps then offer the update. To cut a release:
+`.github/workflows/release.yml` runs the tests, builds the macOS dmg (arm64 and x64) on GitHub
+Actions and publishes it as a release of the public
+[candle-watch-releases](https://github.com/sasharevzin/candle-watch-releases) repo. Installed apps
+then offer the update. It needs a `RELEASES_TOKEN` Actions secret: a fine-grained token with
+Contents read and write on `candle-watch-releases`. To cut a release:
 
 ```sh
 npm version patch      # or minor / major, this also tags vX.Y.Z

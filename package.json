@@ -40,7 +40,7 @@
     "publish": {
       "provider": "github",
       "owner": "sasharevzin",
-      "repo": "candle-watch",
+      "repo": "candle-watch-releases",
       "releaseType": "draft"
     },
     "mac": {

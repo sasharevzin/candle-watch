@@ -12,7 +12,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const REPO = "sasharevzin/candle-watch";
+const REPO = "sasharevzin/candle-watch-releases"; // public; the source repo is private
 const RELEASES = `https://github.com/${REPO}/releases/latest`;
 const CHECK_EVERY_MS = 6 * 3600 * 1000;
 
