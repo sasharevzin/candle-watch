@@ -4,12 +4,13 @@
   "description": "Minimal desktop app: candlestick chart, live feed and a watchlist (with TradingView watchlist import)",
   "main": "src/main.js",
   "scripts": {
-    "test": "node --test",
+    "test": "TZ=America/New_York node --test",
     "start": "electron .",
     "dist": "electron-builder",
     "dist:mac": "electron-builder --mac",
     "dist:win": "electron-builder --win",
-    "dist:linux": "electron-builder --linux"
+    "dist:linux": "electron-builder --linux",
+    "test:app": "electron e2e/smoke.js"
   },
   "type": "commonjs",
   "dependencies": {

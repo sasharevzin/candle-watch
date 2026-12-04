@@ -66,39 +66,6 @@ const vwapSeries = chart.addSeries(LineSeries, { color: "#ff9800", ...quiet });
 const ma20Series = chart.addSeries(LineSeries, { color: "#f7c948", ...quiet });
 const ma50Series = chart.addSeries(LineSeries, { color: "#ab47bc", ...quiet });
 
-const localDay = (t) => new Date(t * 1000).toDateString();
-
-function sma(bars, n) {
-  const out = [];
-  let sum = 0;
-  bars.forEach((b, i) => {
-    sum += b.close;
-    if (i >= n) sum -= bars[i - n].close;
-    if (i >= n - 1) out.push({ time: tzShift(b.time), value: sum / n });
-  });
-  return out;
-}
-
-// Session VWAP, reset at each local day.
-function vwap(bars) {
-  const out = [];
-  let day = null;
-  let pv = 0;
-  let vol = 0;
-  for (const b of bars) {
-    if (localDay(b.time) !== day) {
-      day = localDay(b.time);
-      pv = vol = 0;
-      // the chart joins points across gaps; a line segment takes its start point's color
-      if (out.length) out[out.length - 1].color = "transparent";
-    }
-    pv += ((b.high + b.low + b.close) / 3) * b.volume;
-    vol += b.volume;
-    if (vol > 0) out.push({ time: tzShift(b.time), value: pv / vol });
-  }
-  return out;
-}
-
 // shortcut: recomputes every study on each live tick (~500 bars), fine at this size.
 function renderStudies() {
   const { vol, vwap: showVwap, ma } = state.studies;
@@ -112,9 +79,9 @@ function renderStudies() {
         }))
       : []
   );
-  vwapSeries.setData(showVwap && intraday ? vwap(lastBars) : []);
-  ma20Series.setData(ma ? sma(lastBars, 20) : []);
-  ma50Series.setData(ma ? sma(lastBars, 50) : []);
+  vwapSeries.setData(showVwap && intraday ? vwap(lastBars, tzShift) : []);
+  ma20Series.setData(ma ? sma(lastBars, 20, tzShift) : []);
+  ma50Series.setData(ma ? sma(lastBars, 50, tzShift) : []);
   chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.1, bottom: vol ? 0.25 : 0.1 } });
   renderPrevClose();
 }

@@ -112,7 +112,15 @@ npm install
 npm start
 ```
 
-Run the tests with `npm test`.
+## Tests
+
+```sh
+npm test            # unit tests: data parsing, extended hours, indicators, symbol mapping, updater
+npm run test:app    # boots the real app with canned market data and clicks through the UI
+```
+
+GitHub Actions runs both on every push to `main` and on pull requests
+(`.github/workflows/test.yml`). A release only builds when they pass.
 
 If `npm install` skips Electron's download step, run `node node_modules/electron/install.js`.
 
@@ -147,6 +155,9 @@ src/tradingview.js  TradingView sign-in, watchlist import and Export list file p
 src/preload.js      Safe bridge between main and renderer
 src/renderer.js     Chart, zoom, watchlist UI
 src/updater.js      Checks GitHub releases and installs updates (macOS)
+src/indicators.js   VWAP and moving averages, shared by the chart and the tests
+test/               Unit tests (node --test)
+e2e/smoke.js        App smoke test (Electron)
 ```
 
 State is stored in `state.json` inside the app's user data folder
