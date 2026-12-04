@@ -159,7 +159,7 @@ app.whenReady().then(async () => {
     await wait(300);
     const after = await js("chart.timeScale().getVisibleLogicalRange()");
     const sizes = await js(
-      "JSON.stringify({ win: [innerWidth, innerHeight], chart: [document.getElementById('chart').clientWidth, document.getElementById('chart').clientHeight], axis: chart.priceScale('right').width(), rect: document.getElementById('zoom-rect').style.cssText })"
+      "(async () => JSON.stringify({ vis: document.visibilityState, raf: await Promise.race([new Promise(r => requestAnimationFrame(() => r(true))), new Promise(r => setTimeout(() => r(false), 500))]), canvases: [...document.querySelectorAll('#chart canvas')].map(c => c.width + 'x' + c.height).join(' '), win: [innerWidth, innerHeight], chart: [document.getElementById('chart').clientWidth, document.getElementById('chart').clientHeight], axis: chart.priceScale('right').width(), rect: document.getElementById('zoom-rect').style.cssText }))()"
     );
     assert.ok(after.to - after.from < (before.to - before.from) / 2, `${JSON.stringify(before)} -> ${JSON.stringify(after)} ${sizes}`);
     assert.strictEqual(await js("boxMode"), false);
