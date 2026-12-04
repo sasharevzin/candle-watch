@@ -23,7 +23,10 @@ async function getJson(url) {
   return res.json();
 }
 
-async function candles(symbol, timeframe, limit = 500) {
+// Short Yahoo ranges used when we only need the latest bars (live polling)
+const LIVE_RANGE = { "1m": "1d", "5m": "1d", "15m": "1d", "60m": "5d", "1d": "5d" };
+
+async function candles(symbol, timeframe, limit = 500, live = false) {
   const tf = TIMEFRAMES[timeframe];
   if (!tf) throw new Error(`Unknown timeframe ${timeframe}`);
 
@@ -41,7 +44,8 @@ async function candles(symbol, timeframe, limit = 500) {
     }));
   }
 
-  const { interval, range } = tf.yahoo;
+  const { interval } = tf.yahoo;
+  const range = live ? LIVE_RANGE[interval] : tf.yahoo.range;
   const data = await getJson(
     `${YAHOO}/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}`
   );

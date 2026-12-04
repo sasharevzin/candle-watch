@@ -14,6 +14,11 @@
       <div id="toolbar">
         <div id="title"><span id="symbol"></span> <span id="price"></span></div>
         <div id="timeframes"></div>
+        <div id="zoom">
+          <button id="zoom-out" title="Zoom out (-)">-</button>
+          <button id="zoom-in" title="Zoom in (+)">+</button>
+          <button id="zoom-fit" title="Fit all (0)">Fit</button>
+        </div>
         <div id="types">
           <button data-type="candles" class="active">Candles</button>
           <button data-type="line">Line</button>
@@ -24,6 +29,15 @@
     </div>
 
     <aside id="sidebar">
+      <div id="tv">
+        <button id="tv-connect">Connect TradingView watchlist</button>
+        <div id="tv-connected" hidden>
+          <select id="tv-lists"></select>
+          <button id="tv-sync">Sync</button>
+          <button id="tv-logout">Sign out</button>
+        </div>
+        <div id="tv-msg"></div>
+      </div>
       <form id="add-form">
         <input id="add-input" placeholder="Add symbol (AAPL, BTCUSDT)" autocomplete="off" spellcheck="false" />
       </form>

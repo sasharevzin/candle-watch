@@ -2,6 +2,8 @@ const { app, BrowserWindow, ipcMain } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const providers = require("./providers");
+const tradingview = require("./tradingview");
+const { createLive } = require("./live");
 
 const DEFAULT_WATCHLIST = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "AAPL", "TSLA", "NVDA", "SPY"];
 const stateFile = () => path.join(app.getPath("userData"), "state.json");
@@ -36,8 +38,22 @@ function createWindow() {
 app.whenReady().then(() => {
   ipcMain.handle("state:load", () => loadState());
   ipcMain.handle("state:save", (_e, state) => saveState(state));
-  ipcMain.handle("candles", (_e, symbol, timeframe) => providers.candles(symbol, timeframe));
+  ipcMain.handle("candles", (_e, symbol, timeframe, limit, live) =>
+    providers.candles(symbol, timeframe, limit, live)
+  );
   ipcMain.handle("quotes", (_e, symbols) => providers.quotes(symbols));
+
+  ipcMain.handle("tv:status", () => tradingview.status());
+  ipcMain.handle("tv:login", () => tradingview.login());
+  ipcMain.handle("tv:logout", () => tradingview.logout());
+  ipcMain.handle("tv:lists", () => tradingview.lists());
+
+  const live = createLive((channel, payload) => {
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (!w.isDestroyed() && w.webContents.getURL().startsWith("file:")) w.webContents.send(channel, payload);
+    }
+  });
+  ipcMain.handle("live:subscribe", (_e, sub) => live.subscribe(sub));
 
   createWindow();
   app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow());

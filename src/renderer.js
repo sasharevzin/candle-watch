@@ -1,12 +1,15 @@
 const { createChart, CandlestickSeries, LineSeries, CrosshairMode } = LightweightCharts;
 
 const TIMEFRAMES = ["1m", "5m", "15m", "1h", "1d"];
-const CANDLE_POLL_MS = 5000;
-const QUOTE_POLL_MS = 10000;
+const STOCK_POLL_MS = 2000; // stocks have no free stream, so poll fast
+const STOCK_QUOTE_POLL_MS = 5000;
+const ZOOM_SENSITIVITY = 0.004; // higher = faster wheel zoom
+const MIN_BARS = 5;
 
 const $ = (id) => document.getElementById(id);
+const isCrypto = (s) => /(USDT|USDC|BUSD)$/.test(s);
 
-let state = { watchlist: [], symbol: "", timeframe: "5m" };
+let state = { watchlist: [], symbol: "", timeframe: "5m", tvListId: null };
 let chartType = "candles";
 let quotes = {};
 let lastBars = [];
@@ -19,7 +22,10 @@ const chart = createChart($("chart"), {
   grid: { vertLines: { color: "#1e222d" }, horzLines: { color: "#1e222d" } },
   crosshair: { mode: CrosshairMode.Normal },
   rightPriceScale: { borderColor: "#2a2e39" },
-  timeScale: { borderColor: "#2a2e39", timeVisible: true, secondsVisible: false },
+  timeScale: { borderColor: "#2a2e39", timeVisible: true, secondsVisible: false, rightOffset: 5 },
+  // wheel / pinch are handled by our own (much faster) handler below
+  handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+  handleScale: { mouseWheel: false, pinch: false, axisPressedMouseMove: true },
 });
 
 let series = null;
@@ -51,13 +57,66 @@ function toPoint(b) {
 function fmt(n) {
   if (n == null || isNaN(n)) return "-";
   const abs = Math.abs(n);
-  const digits = abs >= 1000 ? 2 : abs >= 1 ? 2 : abs >= 0.01 ? 4 : 6;
+  const digits = abs >= 1 ? 2 : abs >= 0.01 ? 4 : 6;
   return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: digits });
 }
 
+// ---------- zoom ----------
+// factor > 1 zooms in. `anchorX` (px) keeps the bar under the cursor fixed; defaults to chart center.
+function zoomBy(factor, anchorX) {
+  const ts = chart.timeScale();
+  const range = ts.getVisibleLogicalRange();
+  if (!range) return;
+  const x = anchorX ?? $("chart").clientWidth / 2;
+  const anchor = ts.coordinateToLogical(x) ?? (range.from + range.to) / 2;
+  let from = anchor - (anchor - range.from) / factor;
+  let to = anchor + (range.to - anchor) / factor;
+  if (to - from < MIN_BARS) {
+    const mid = (from + to) / 2;
+    from = mid - MIN_BARS / 2;
+    to = mid + MIN_BARS / 2;
+  }
+  ts.setVisibleLogicalRange({ from, to });
+}
+
+$("chart").addEventListener(
+  "wheel",
+  (e) => {
+    e.preventDefault();
+    const rect = $("chart").getBoundingClientRect();
+    const ts = chart.timeScale();
+    const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY) && !e.ctrlKey;
+    if (horizontal) {
+      // trackpad two-finger sideways swipe = pan
+      const range = ts.getVisibleLogicalRange();
+      if (!range) return;
+      const shift = (e.deltaX / rect.width) * (range.to - range.from);
+      ts.setVisibleLogicalRange({ from: range.from + shift, to: range.to + shift });
+    } else {
+      // pinch (ctrlKey) deltas are small, so boost them
+      const k = e.ctrlKey ? ZOOM_SENSITIVITY * 4 : ZOOM_SENSITIVITY;
+      zoomBy(Math.exp(-e.deltaY * k), e.clientX - rect.left);
+    }
+  },
+  { passive: false }
+);
+
+$("zoom-in").onclick = () => zoomBy(1.6);
+$("zoom-out").onclick = () => zoomBy(1 / 1.6);
+$("zoom-fit").onclick = () => chart.timeScale().fitContent();
+
+window.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.key === "+" || e.key === "=") zoomBy(1.4);
+  else if (e.key === "-" || e.key === "_") zoomBy(1 / 1.4);
+  else if (e.key === "0") chart.timeScale().fitContent();
+});
+
+// ---------- data ----------
 async function loadChart() {
   const token = ++loadToken;
   setStatus("Loading...");
+  subscribeLive();
   try {
     const bars = await api.candles(state.symbol, state.timeframe);
     if (token !== loadToken) return;
@@ -65,7 +124,7 @@ async function loadChart() {
     makeSeries();
     series.setData(bars.map(toPoint));
     chart.timeScale().fitContent();
-    setStatus("Live");
+    markLive();
     updateTitle();
   } catch (e) {
     if (token !== loadToken) return;
@@ -73,14 +132,26 @@ async function loadChart() {
   }
 }
 
+// merge a single (possibly still forming) bar into the chart
+function applyBar(bar) {
+  if (!series) return;
+  const last = lastBars[lastBars.length - 1];
+  if (last && bar.time < last.time) return; // chart can only update the newest bar or append
+  series.update(toPoint(bar));
+  if (last && last.time === bar.time) lastBars[lastBars.length - 1] = bar;
+  else lastBars.push(bar);
+  markLive();
+  updateTitle();
+}
+
+// stocks: poll the latest few bars
 async function pollChart() {
+  if (isCrypto(state.symbol)) return; // crypto arrives over the WebSocket
   const token = loadToken;
   try {
-    const bars = await api.candles(state.symbol, state.timeframe, 5);
-    if (token !== loadToken || !series) return;
-    bars.slice(-3).forEach((b) => series.update(toPoint(b)));
-    lastBars = lastBars.filter((o) => o.time < bars[0].time).concat(bars);
-    updateTitle();
+    const bars = await api.candles(state.symbol, state.timeframe, 5, true);
+    if (token !== loadToken) return;
+    bars.slice(-3).forEach(applyBar);
   } catch {
     /* transient network error, next tick retries */
   }
@@ -95,9 +166,35 @@ function updateTitle() {
   $("price").className = q && !q.error ? (q.change >= 0 ? "up" : "down") : "";
 }
 
-function setStatus(text) {
+function setStatus(text, live = false) {
   $("status").textContent = text;
+  $("status").classList.toggle("live", live);
 }
+
+function markLive() {
+  const how = isCrypto(state.symbol) ? "streaming" : "polling";
+  setStatus(`Live (${how}) ${new Date().toLocaleTimeString()}`, true);
+}
+
+// ---------- live feed ----------
+function subscribeLive() {
+  api.subscribe({ symbols: state.watchlist, symbol: state.symbol, timeframe: state.timeframe });
+}
+
+api.onLiveCandle(({ symbol, timeframe, bar }) => {
+  if (symbol === state.symbol && timeframe === state.timeframe) applyBar(bar);
+});
+
+let renderQueued = false;
+api.onLiveQuote((q) => {
+  quotes[q.symbol] = q;
+  if (renderQueued) return;
+  renderQueued = true;
+  setTimeout(() => {
+    renderQueued = false;
+    renderWatchlist();
+  }, 250);
+});
 
 // ---------- toolbar ----------
 function renderToolbar() {
@@ -121,8 +218,10 @@ document.querySelectorAll("#types button").forEach((b) => {
   b.onclick = () => {
     chartType = b.dataset.type;
     document.querySelectorAll("#types button").forEach((x) => x.classList.toggle("active", x === b));
+    const range = chart.timeScale().getVisibleLogicalRange();
     makeSeries();
     series.setData(lastBars.map(toPoint));
+    if (range) chart.timeScale().setVisibleLogicalRange(range);
   };
 });
 
@@ -149,6 +248,7 @@ function renderWatchlist() {
     };
     ul.appendChild(li);
   }
+  updateTitle();
 }
 
 function selectSymbol(sym) {
@@ -164,6 +264,8 @@ function removeSymbol(sym) {
   if (state.symbol === sym && state.watchlist.length) {
     state.symbol = state.watchlist[0];
     loadChart();
+  } else {
+    subscribeLive();
   }
   persist();
   renderWatchlist();
@@ -190,14 +292,14 @@ $("add-form").onsubmit = async (e) => {
   persist();
   selectSymbol(sym);
   renderWatchlist();
+  subscribeLive();
 };
 
-async function refreshQuotes() {
-  if (!state.watchlist.length) return;
+async function refreshQuotes(symbols) {
+  if (!symbols.length) return;
   try {
-    quotes = { ...quotes, ...(await api.quotes(state.watchlist)) };
+    quotes = { ...quotes, ...(await api.quotes(symbols)) };
     renderWatchlist();
-    updateTitle();
   } catch {
     /* retry next tick */
   }
@@ -207,13 +309,93 @@ function persist() {
   api.saveState(state);
 }
 
+// ---------- TradingView watchlist ----------
+let tvLists = [];
+
+function tvMsg(text, isErr = false) {
+  $("tv-msg").textContent = text;
+  $("tv-msg").className = isErr ? "err" : "";
+}
+
+function renderTv(connected) {
+  $("tv-connect").hidden = connected;
+  $("tv-connected").hidden = !connected;
+  const sel = $("tv-lists");
+  sel.innerHTML = "";
+  for (const l of tvLists) {
+    const o = document.createElement("option");
+    o.value = l.id;
+    o.textContent = `${l.name} (${l.symbols.length})`;
+    o.selected = l.id === state.tvListId;
+    sel.appendChild(o);
+  }
+}
+
+function applyList(list) {
+  if (!list.symbols.length) {
+    tvMsg(`"${list.name}" has no supported symbols`, true);
+    return;
+  }
+  state.tvListId = list.id;
+  state.watchlist = list.symbols;
+  const symbolChanged = !list.symbols.includes(state.symbol);
+  if (symbolChanged) state.symbol = list.symbols[0];
+  persist();
+  renderWatchlist();
+  const skipped = list.skipped ? `, ${list.skipped} unsupported skipped` : "";
+  tvMsg(`Synced "${list.name}": ${list.symbols.length} symbols${skipped}`);
+  if (symbolChanged) loadChart();
+  else subscribeLive();
+  refreshQuotes(list.symbols);
+}
+
+async function syncTv() {
+  try {
+    tvLists = await api.tvLists();
+    if (!tvLists.length) {
+      renderTv(true);
+      return tvMsg("No watchlists found on your TradingView account", true);
+    }
+    const list = tvLists.find((l) => l.id === state.tvListId) || tvLists.find((l) => l.active) || tvLists[0];
+    state.tvListId = list.id;
+    renderTv(true);
+    applyList(list);
+  } catch (e) {
+    renderTv(false);
+    tvMsg(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""), true);
+  }
+}
+
+$("tv-connect").onclick = async () => {
+  tvMsg("Waiting for sign-in...");
+  if (await api.tvLogin()) syncTv();
+  else tvMsg("Sign-in cancelled", true);
+};
+$("tv-sync").onclick = syncTv;
+$("tv-logout").onclick = async () => {
+  await api.tvLogout();
+  state.tvListId = null;
+  persist();
+  renderTv(false);
+  tvMsg("Signed out of TradingView");
+};
+$("tv-lists").onchange = (e) => {
+  const list = tvLists.find((l) => l.id === e.target.value);
+  if (list) applyList(list);
+};
+
 // ---------- boot ----------
 (async () => {
   state = { ...state, ...(await api.loadState()) };
   renderToolbar();
   renderWatchlist();
   loadChart();
-  refreshQuotes();
-  setInterval(pollChart, CANDLE_POLL_MS);
-  setInterval(refreshQuotes, QUOTE_POLL_MS);
+  refreshQuotes(state.watchlist);
+
+  setInterval(pollChart, STOCK_POLL_MS);
+  setInterval(() => refreshQuotes(state.watchlist.filter((s) => !isCrypto(s))), STOCK_QUOTE_POLL_MS);
+
+  const { connected } = await api.tvStatus();
+  renderTv(connected);
+  if (connected) syncTv();
 })();
