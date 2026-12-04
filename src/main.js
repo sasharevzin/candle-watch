@@ -1,0 +1,46 @@
+const { app, BrowserWindow, ipcMain } = require("electron");
+const path = require("path");
+const fs = require("fs");
+const providers = require("./providers");
+
+const DEFAULT_WATCHLIST = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "AAPL", "TSLA", "NVDA", "SPY"];
+const stateFile = () => path.join(app.getPath("userData"), "state.json");
+
+function loadState() {
+  try {
+    return JSON.parse(fs.readFileSync(stateFile(), "utf8"));
+  } catch {
+    return { watchlist: DEFAULT_WATCHLIST, symbol: DEFAULT_WATCHLIST[0], timeframe: "5m" };
+  }
+}
+
+function saveState(state) {
+  fs.writeFileSync(stateFile(), JSON.stringify(state, null, 2));
+}
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    backgroundColor: "#131722",
+    title: "Candle Watch",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  win.loadFile(path.join(__dirname, "index.html"));
+}
+
+app.whenReady().then(() => {
+  ipcMain.handle("state:load", () => loadState());
+  ipcMain.handle("state:save", (_e, state) => saveState(state));
+  ipcMain.handle("candles", (_e, symbol, timeframe) => providers.candles(symbol, timeframe));
+  ipcMain.handle("quotes", (_e, symbols) => providers.quotes(symbols));
+
+  createWindow();
+  app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow());
+});
+
+app.on("window-all-closed", () => process.platform !== "darwin" && app.quit());

@@ -1,0 +1,61 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  display: flex;
+  background: #131722;
+  color: #d1d4dc;
+  font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+#main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#toolbar {
+  display: flex; align-items: center; gap: 16px;
+  height: 44px; padding: 0 12px;
+  border-bottom: 1px solid #2a2e39;
+  -webkit-app-region: drag;
+}
+#toolbar button, #toolbar input { -webkit-app-region: no-drag; }
+#title { font-size: 15px; font-weight: 600; min-width: 200px; }
+#price { margin-left: 8px; font-weight: 500; }
+#status { margin-left: auto; color: #787b86; font-size: 12px; }
+#chart { flex: 1; min-height: 0; }
+
+#toolbar button {
+  background: none; border: 0; color: #d1d4dc; cursor: pointer;
+  padding: 5px 8px; border-radius: 4px; font: inherit;
+}
+#toolbar button:hover { background: #2a2e39; }
+#toolbar button.active { color: #2962ff; background: #1e2a4a; }
+#timeframes, #types { display: flex; gap: 2px; }
+
+#sidebar {
+  width: 280px; display: flex; flex-direction: column;
+  border-left: 1px solid #2a2e39; background: #1e222d;
+}
+#add-form { padding: 8px; }
+#add-input {
+  width: 100%; padding: 7px 10px; border-radius: 4px;
+  background: #131722; border: 1px solid #2a2e39; color: inherit; font: inherit;
+  text-transform: uppercase;
+}
+#add-input:focus { outline: none; border-color: #2962ff; }
+#add-input::placeholder { text-transform: none; color: #787b86; }
+#add-error { color: #f23645; font-size: 12px; padding: 0 10px; min-height: 0; }
+#add-error:not(:empty) { padding-bottom: 6px; }
+
+#watchlist { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+#watchlist li {
+  display: grid; grid-template-columns: 1fr auto auto 18px; gap: 10px; align-items: center;
+  padding: 9px 12px; cursor: pointer; border-bottom: 1px solid #2a2e39;
+}
+#watchlist li:hover { background: #2a2e39; }
+#watchlist li.active { background: #2a2e39; box-shadow: inset 3px 0 0 #2962ff; }
+#watchlist .sym { font-weight: 600; }
+#watchlist .px, #watchlist .chg { text-align: right; font-variant-numeric: tabular-nums; }
+#watchlist .chg { min-width: 62px; }
+#watchlist .rm { visibility: hidden; color: #787b86; text-align: center; }
+#watchlist li:hover .rm { visibility: visible; }
+#watchlist .rm:hover { color: #f23645; }
+
+.up { color: #26a69a; }
+.down { color: #ef5350; }

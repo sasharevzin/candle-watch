@@ -1,0 +1,16 @@
+{
+  "name": "candle-watch",
+  "version": "1.0.0",
+  "description": "Minimal candles + watchlist desktop app",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "type": "commonjs",
+  "dependencies": {
+    "lightweight-charts": "^5.3.0"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1"
+  }
+}

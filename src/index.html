@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    />
+    <title>Candle Watch</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="main">
+      <div id="toolbar">
+        <div id="title"><span id="symbol"></span> <span id="price"></span></div>
+        <div id="timeframes"></div>
+        <div id="types">
+          <button data-type="candles" class="active">Candles</button>
+          <button data-type="line">Line</button>
+        </div>
+        <div id="status"></div>
+      </div>
+      <div id="chart"></div>
+    </div>
+
+    <aside id="sidebar">
+      <form id="add-form">
+        <input id="add-input" placeholder="Add symbol (AAPL, BTCUSDT)" autocomplete="off" spellcheck="false" />
+      </form>
+      <div id="add-error"></div>
+      <ul id="watchlist"></ul>
+    </aside>
+
+    <script src="../node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+    <script src="renderer.js"></script>
+  </body>
+</html>
