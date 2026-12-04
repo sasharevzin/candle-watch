@@ -24,6 +24,6 @@ jobs:
       - name: Unit tests
         run: npm test
       - name: App smoke test
-        run: xvfb-run -a npm run test:app
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:app
         env:
           ELECTRON_DISABLE_SANDBOX: "1" # the runner has no root-owned chrome-sandbox helper

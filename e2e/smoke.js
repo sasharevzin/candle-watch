@@ -145,9 +145,10 @@ app.whenReady().then(async () => {
     await js(`{
       const at = (type, x, target) => target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 300 }));
       const canvas = document.querySelector("#chart canvas");
-      at("mousedown", 200, canvas);
-      at("mousemove", 300, window);
-      at("mouseup", 400, window);
+      const w = document.getElementById("chart").clientWidth - chart.priceScale("right").width();
+      at("mousedown", w * 0.2, canvas);
+      at("mousemove", w * 0.3, window);
+      at("mouseup", w * 0.4, window);
     }`);
     await wait(300);
     const after = await js("chart.timeScale().getVisibleLogicalRange()");
