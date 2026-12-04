@@ -474,7 +474,7 @@ function renderWatchlist() {
     const li = document.createElement("li");
     li.className = sym === state.symbol ? "active" : "";
     const ok = q && !q.error;
-    const pct = (v) => (v > 0 ? "+" : "") + v.toFixed(2) + "%";
+    const pct = (v) => (v > 0 ? "+" : "") + (Math.abs(v) < 0.005 ? 0 : v).toFixed(2) + "%"; // no "-0.00%"
     const cls = (v) => (v >= 0 ? "up" : "down");
     const hasExt = ok && q.extChangePct != null;
     li.innerHTML = `
@@ -567,6 +567,9 @@ function renderTv(connected) {
   $("tv-connected").hidden = !connected;
   const sel = $("tv-lists");
   sel.innerHTML = "";
+  if (!tvLists.some((l) => l.id === state.tvListId)) {
+    sel.innerHTML = `<option value="" disabled selected>Choose a list</option>`;
+  }
   for (const l of tvLists) {
     const o = document.createElement("option");
     o.value = l.id;
@@ -581,26 +584,29 @@ function applyList(list) {
     tvMsg(`"${list.name}" has no supported symbols`, true);
     return;
   }
-  state.tvListId = list.id;
+  state.tvListId = list.id; // null for a file import: no account list to re-sync on launch
   state.watchlist = list.symbols;
   const symbolChanged = !list.symbols.includes(state.symbol);
   if (symbolChanged) state.symbol = list.symbols[0];
   persist();
   renderWatchlist();
   const skipped = list.skipped ? `, ${list.skipped} unsupported skipped` : "";
-  tvMsg(`Synced "${list.name}": ${list.symbols.length} symbols${skipped}`);
+  tvMsg(`${list.id ? "Synced" : "Imported"} "${list.name}": ${list.symbols.length} symbols${skipped}`);
+  renderTv(!$("tv-connected").hidden);
   if (symbolChanged) loadChart();
   else subscribeLive();
   refreshQuotes(list.symbols);
 }
 
-async function syncTv() {
+// apply = false only loads the account's lists into the dropdown (used on launch after a file import)
+async function syncTv(apply = true) {
   try {
     tvLists = await api.tvLists();
     if (!tvLists.length) {
       renderTv(true);
       return tvMsg("No watchlists found on your TradingView account", true);
     }
+    if (!apply) return renderTv(true);
     const list = tvLists.find((l) => l.id === state.tvListId) || tvLists.find((l) => l.active) || tvLists[0];
     state.tvListId = list.id;
     renderTv(true);
@@ -616,7 +622,15 @@ $("tv-connect").onclick = async () => {
   if (await api.tvLogin()) syncTv();
   else tvMsg("Sign-in cancelled", true);
 };
-$("tv-sync").onclick = syncTv;
+$("tv-sync").onclick = () => syncTv();
+$("tv-file").onclick = async () => {
+  try {
+    const list = await api.tvImportFile();
+    if (list) applyList(list);
+  } catch (e) {
+    tvMsg("Could not read the file", true);
+  }
+};
 $("tv-logout").onclick = async () => {
   await api.tvLogout();
   state.tvListId = null;
@@ -643,5 +657,5 @@ $("tv-lists").onchange = (e) => {
 
   const { connected } = await api.tvStatus();
   renderTv(connected);
-  if (connected) syncTv();
+  if (connected) syncTv(state.tvListId != null); // a file-imported list is kept, not replaced
 })();

@@ -67,6 +67,11 @@ xattr -cr "/Applications/Candle Watch.app"
 
 **Import your TradingView watchlist**
 
+From a file, no sign-in: in TradingView open the watchlist menu, choose **Export list**, then click
+**Import file** here and pick the downloaded `.txt`. It replaces your watchlist.
+
+Or connect your account:
+
 1. Click **Connect TradingView watchlist**.
 2. Sign in on the TradingView page that opens. Your password goes to TradingView, not to this app.
    Use email and password, Google sign-in may be blocked in an embedded window.
@@ -100,6 +105,8 @@ npm install
 npm start
 ```
 
+Run the tests with `npm test`.
+
 If `npm install` skips Electron's download step, run `node node_modules/electron/install.js`.
 
 ## Build the binaries yourself
@@ -130,7 +137,7 @@ When the workflow finishes, review the draft under **Releases** and publish it.
 src/main.js         Electron main process, IPC, saved state
 src/providers.js    Binance and Yahoo candle and quote fetching
 src/live.js         Binance WebSocket live feed
-src/tradingview.js  TradingView sign-in and watchlist import
+src/tradingview.js  TradingView sign-in, watchlist import and Export list file parsing
 src/preload.js      Safe bridge between main and renderer
 src/renderer.js     Chart, zoom, watchlist UI
 ```

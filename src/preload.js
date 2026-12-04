@@ -17,4 +17,5 @@ contextBridge.exposeInMainWorld("api", {
   tvLogin: () => ipcRenderer.invoke("tv:login"),
   tvLogout: () => ipcRenderer.invoke("tv:logout"),
   tvLists: () => ipcRenderer.invoke("tv:lists"),
+  tvImportFile: () => ipcRenderer.invoke("tv:importFile"),
 });

@@ -119,4 +119,14 @@ async function lists() {
   });
 }
 
-module.exports = { status, login, logout, lists, mapSymbol };
+// A watchlist file from TradingView's "Export list": "###Section,NASDAQ:AAPL,BINANCE:BTCUSDT,..."
+function parseExport(text, name) {
+  const all = text
+    .split(/[,\r\n]+/)
+    .map((s) => s.trim())
+    .filter((s) => s && !s.startsWith("###"));
+  const symbols = [...new Set(all.map(mapSymbol).filter(Boolean))];
+  return { id: null, name, symbols, skipped: all.length - symbols.length };
+}
+
+module.exports = { status, login, logout, lists, mapSymbol, parseExport };

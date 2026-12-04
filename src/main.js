@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const providers = require("./providers");
@@ -47,6 +47,16 @@ app.whenReady().then(() => {
   ipcMain.handle("tv:login", () => tradingview.login());
   ipcMain.handle("tv:logout", () => tradingview.logout());
   ipcMain.handle("tv:lists", () => tradingview.lists());
+  ipcMain.handle("tv:importFile", async (e) => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
+      title: "Import TradingView watchlist",
+      filters: [{ name: "TradingView watchlist", extensions: ["txt"] }],
+      properties: ["openFile"],
+    });
+    if (canceled || !filePaths[0]) return null;
+    const file = filePaths[0];
+    return tradingview.parseExport(fs.readFileSync(file, "utf8"), path.basename(file, path.extname(file)));
+  });
 
   const live = createLive((channel, payload) => {
     for (const w of BrowserWindow.getAllWindows()) {

@@ -97,7 +97,8 @@ body {
 }
 #tv button:hover { background: #363a45; }
 #tv-connect { background: #2962ff !important; color: #fff !important; }
-#tv-connected { display: flex; gap: 6px; }
+#tv-connected, #tv-buttons { display: flex; gap: 6px; }
+#tv-connect { flex: 1; }
 #tv-lists { flex: 1; min-width: 0; }
 #tv-msg { font-size: 12px; color: #787b86; min-height: 0; }
 #tv-msg.err { color: #f23645; }
