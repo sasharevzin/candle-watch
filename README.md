@@ -24,6 +24,13 @@ build it themselves (see below).
 | macOS (Apple Silicon) | `CandleWatch-<version>-mac-arm64.dmg` | Open the dmg, drag the app to Applications |
 | macOS (Intel) | `CandleWatch-<version>-mac-x64.dmg` | Same as above |
 
+### Updates
+
+The app checks GitHub for a newer release at launch and every 6 hours. When there is one it asks
+**Update** or **Later**; **Update** downloads it, replaces the app and restarts it. This needs the
+app in a folder you can write to, such as `/Applications`. Run from the dmg or Downloads, it opens
+the download page instead.
+
 ### macOS first launch
 
 The app is not code signed, so macOS may say it is damaged or from an unidentified developer.
@@ -121,15 +128,14 @@ Output goes to `dist/`. Each build target must be run on its own OS.
 
 ## Releasing
 
-`.github/workflows/release.yml` builds the macOS dmg (arm64 and x64) on GitHub Actions and
-attaches it to a **draft** release. To cut a release:
+`.github/workflows/release.yml` builds the macOS dmg (arm64 and x64) on GitHub Actions, uploads
+it and publishes the release. Installed apps then offer the update. To cut a release:
 
 ```sh
 npm version patch      # or minor / major, this also tags vX.Y.Z
 git push --follow-tags
 ```
 
-When the workflow finishes, review the draft under **Releases** and publish it.
 
 ## Project layout
 
@@ -140,6 +146,7 @@ src/live.js         Binance WebSocket live feed
 src/tradingview.js  TradingView sign-in, watchlist import and Export list file parsing
 src/preload.js      Safe bridge between main and renderer
 src/renderer.js     Chart, zoom, watchlist UI
+src/updater.js      Checks GitHub releases and installs updates (macOS)
 ```
 
 State is stored in `state.json` inside the app's user data folder

@@ -4,6 +4,7 @@ const fs = require("fs");
 const providers = require("./providers");
 const tradingview = require("./tradingview");
 const { createLive } = require("./live");
+const updater = require("./updater");
 
 const DEFAULT_WATCHLIST = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "AAPL", "TSLA", "NVDA", "SPY"];
 const stateFile = () => path.join(app.getPath("userData"), "state.json");
@@ -66,6 +67,7 @@ app.whenReady().then(() => {
   ipcMain.handle("live:subscribe", (_e, sub) => live.subscribe(sub));
 
   createWindow();
+  updater.start();
   app.on("activate", () => BrowserWindow.getAllWindows().length === 0 && createWindow());
 });
 
