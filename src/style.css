@@ -9,27 +9,40 @@ body {
 
 #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 #toolbar {
-  display: flex; align-items: center; gap: 16px;
+  display: flex; align-items: center; gap: 10px;
   height: 44px; padding: 0 12px;
   border-bottom: 1px solid #2a2e39;
   -webkit-app-region: drag;
 }
 #toolbar button, #toolbar input { -webkit-app-region: no-drag; }
-#title { font-size: 15px; font-weight: 600; min-width: 200px; }
+#title { font-size: 15px; font-weight: 600; min-width: 130px; white-space: nowrap; }
 #price { margin-left: 8px; font-weight: 500; }
-#status { margin-left: auto; color: #787b86; font-size: 12px; }
-#chart { flex: 1; min-height: 0; }
+#status { margin-left: auto; color: #787b86; font-size: 12px; white-space: nowrap; }
+#chart { flex: 1; min-height: 0; position: relative; }
+#chart.boxing { cursor: zoom-in; }
+#legend {
+  position: absolute; top: 6px; left: 10px; z-index: 3; pointer-events: none;
+  font-size: 12px; color: #787b86; font-variant-numeric: tabular-nums;
+}
+#legend b { font-weight: 500; margin-right: 6px; color: #d1d4dc; }
+#legend b.up { color: #26a69a; }
+#legend b.down { color: #ef5350; }
+#legend .tag { background: #2a2e39; color: #d1d4dc; padding: 1px 6px; border-radius: 3px; }
+#zoom-rect {
+  position: absolute; top: 0; bottom: 0; z-index: 3; pointer-events: none;
+  background: rgba(41, 98, 255, 0.15); border: 1px solid rgba(41, 98, 255, 0.6); border-width: 0 1px;
+}
 
 #toolbar button {
   background: none; border: 0; color: #d1d4dc; cursor: pointer;
-  padding: 5px 8px; border-radius: 4px; font: inherit;
+  padding: 5px 7px; border-radius: 4px; font: inherit; white-space: nowrap;
 }
 #toolbar button:hover { background: #2a2e39; }
 #toolbar button.active { color: #2962ff; background: #1e2a4a; }
-#timeframes, #types { display: flex; gap: 2px; }
+#timeframes, #types, #studies { display: flex; gap: 2px; }
 
 #sidebar {
-  width: 280px; display: flex; flex-direction: column;
+  width: 340px; display: flex; flex-direction: column;
   border-left: 1px solid #2a2e39; background: #1e222d;
 }
 #add-form { padding: 8px; }
@@ -40,20 +53,33 @@ body {
 }
 #add-input:focus { outline: none; border-color: #2962ff; }
 #add-input::placeholder { text-transform: none; color: #787b86; }
+#add-form { border-top: 1px solid #2a2e39; }
 #add-error { color: #f23645; font-size: 12px; padding: 0 10px; min-height: 0; }
-#add-error:not(:empty) { padding-bottom: 6px; }
+#add-error:not(:empty) { padding-top: 6px; }
 
 #watchlist { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
-#watchlist li {
-  display: grid; grid-template-columns: 1fr auto auto 18px; gap: 10px; align-items: center;
-  padding: 9px 12px; cursor: pointer; border-bottom: 1px solid #2a2e39;
+#wl-head, #watchlist li {
+  display: grid; grid-template-columns: 1fr 76px 60px 56px; gap: 6px; align-items: center;
+  padding: 0 10px; position: relative;
 }
+#wl-head { color: #787b86; font-size: 12px; padding-top: 10px; padding-bottom: 6px; border-bottom: 1px solid #2a2e39; }
+#wl-head span:not(:first-child) { text-align: right; }
+#watchlist li { padding-top: 8px; padding-bottom: 8px; cursor: pointer; border-bottom: 1px solid #2a2e39; }
 #watchlist li:hover { background: #2a2e39; }
 #watchlist li.active { background: #2a2e39; box-shadow: inset 3px 0 0 #2962ff; }
-#watchlist .sym { font-weight: 600; }
-#watchlist .px, #watchlist .chg { text-align: right; font-variant-numeric: tabular-nums; }
-#watchlist .chg { min-width: 62px; }
-#watchlist .rm { visibility: hidden; color: #787b86; text-align: center; }
+#watchlist .sym { font-weight: 600; display: flex; align-items: center; gap: 8px; min-width: 0; }
+#watchlist .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#watchlist .logo {
+  flex: none; width: 20px; height: 20px; border-radius: 50%; object-fit: contain;
+  background: #fff; display: inline-grid; place-items: center;
+  font-size: 11px; font-weight: 600; color: #131722;
+}
+#watchlist span.logo { background: #363a45; color: #d1d4dc; }
+#watchlist .px, #watchlist .chg, #watchlist .ext { text-align: right; font-variant-numeric: tabular-nums; }
+#watchlist .rm {
+  visibility: hidden; position: absolute; right: 0; padding: 0 6px;
+  background: #2a2e39; color: #787b86; line-height: 20px;
+}
 #watchlist li:hover .rm { visibility: visible; }
 #watchlist .rm:hover { color: #f23645; }
 

@@ -26,7 +26,16 @@ async function getJson(url) {
 // Short Yahoo ranges used when we only need the latest bars (live polling)
 const LIVE_RANGE = { "1m": "1d", "5m": "1d", "15m": "1d", "60m": "5d", "1d": "5d" };
 
-async function candles(symbol, timeframe, limit = 500, live = false) {
+// Regular-session [start, end) windows (unix seconds) from a Yahoo chart result.
+function regularSessions(meta) {
+  const tp = meta.tradingPeriods;
+  const periods = Array.isArray(tp) ? tp.flat() : tp?.regular?.flat() || [];
+  if (!periods.length && meta.currentTradingPeriod?.regular) periods.push(meta.currentTradingPeriod.regular);
+  return periods.map((p) => [p.start, p.end]);
+}
+
+// `extended` adds pre-market and after-hours bars for stocks; those bars get `ext: "pre" | "post"`.
+async function candles(symbol, timeframe, limit = 500, live = false, extended = false) {
   const tf = TIMEFRAMES[timeframe];
   if (!tf) throw new Error(`Unknown timeframe ${timeframe}`);
 
@@ -46,12 +55,21 @@ async function candles(symbol, timeframe, limit = 500, live = false) {
 
   const { interval } = tf.yahoo;
   const range = live ? LIVE_RANGE[interval] : tf.yahoo.range;
+  const prePost = extended && interval !== "1d" ? "&includePrePost=true" : "";
   const data = await getJson(
-    `${YAHOO}/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}`
+    `${YAHOO}/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}${prePost}`
   );
   const r = data.chart?.result?.[0];
   if (!r) throw new Error(data.chart?.error?.description || `No data for ${symbol}`);
   const q = r.indicators.quote[0];
+  const sessions = prePost ? regularSessions(r.meta) : [];
+  // pre-market ends at most 12h before a session opens; after-hours is further from the next open
+  const extKind = (t) =>
+    !sessions.length || sessions.some(([s, e]) => t >= s && t < e)
+      ? null
+      : sessions.some(([s]) => s > t && s - t < 12 * 3600)
+        ? "pre"
+        : "post";
   const out = [];
   (r.timestamp || []).forEach((t, i) => {
     if (q.open[i] == null || q.close[i] == null) return; // skip gaps
@@ -62,6 +80,7 @@ async function candles(symbol, timeframe, limit = 500, live = false) {
       low: q.low[i],
       close: q.close[i],
       volume: q.volume[i] || 0,
+      ...(extKind(t) && { ext: extKind(t) }),
     });
   });
   return out.slice(-limit);
@@ -93,15 +112,31 @@ async function cryptoQuotes(symbols) {
   return out;
 }
 
+// Regular-session price and change, plus the latest pre-market / after-hours price when the
+// newest bar is outside the regular session (extPrice, extChangePct vs the regular price).
 async function stockQuote(symbol) {
-  const data = await getJson(`${YAHOO}/${encodeURIComponent(symbol)}?interval=1d&range=5d`);
+  const data = await getJson(
+    `${YAHOO}/${encodeURIComponent(symbol)}?interval=5m&range=1d&includePrePost=true`
+  );
   const r = data.chart?.result?.[0];
   if (!r) throw new Error(data.chart?.error?.description || `No data for ${symbol}`);
-  const price = r.meta.regularMarketPrice;
-  const closes = (r.indicators.quote[0].close || []).filter((c) => c != null);
-  const prev = closes.length > 1 ? closes[closes.length - 2] : r.meta.chartPreviousClose;
+  const m = r.meta;
+  const price = m.regularMarketPrice;
+  const pct = m.regularMarketChangePercent;
+  const prev = pct != null ? price / (1 + pct / 100) : m.previousClose ?? m.chartPreviousClose;
   const change = price - prev;
-  return { price, change, changePct: prev ? (change / prev) * 100 : 0 };
+  const out = { price, change, changePct: prev ? (change / prev) * 100 : 0 };
+
+  const ts = r.timestamp || [];
+  const closes = r.indicators.quote[0].close || [];
+  let i = closes.length - 1;
+  while (i >= 0 && closes[i] == null) i--;
+  const reg = m.currentTradingPeriod?.regular;
+  if (i >= 0 && reg && (ts[i] < reg.start || ts[i] >= reg.end)) {
+    out.extPrice = closes[i];
+    out.extChangePct = ((closes[i] - price) / price) * 100;
+  }
+  return out;
 }
 
 // Returns { SYMBOL: {price, change, changePct} | {error} }

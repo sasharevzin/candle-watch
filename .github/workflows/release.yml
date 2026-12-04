@@ -8,19 +8,14 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            args: --mac --arm64 --x64
-          - os: windows-latest
-            args: --win --x64
-          - os: ubuntu-latest
-            args: --linux --x64
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,7 +24,8 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Build and upload to draft release
-        run: npx electron-builder ${{ matrix.args }} --publish always
+        # dmg only: the zip target exists for auto-update, which this app does not use
+        run: npx electron-builder --mac dmg --arm64 --x64 --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"

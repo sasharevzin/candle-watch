@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://financialmodelingprep.com"
     />
     <title>Candle Watch</title>
     <link rel="stylesheet" href="style.css" />
@@ -18,6 +18,14 @@
           <button id="zoom-out" title="Zoom out (-)">-</button>
           <button id="zoom-in" title="Zoom in (+)">+</button>
           <button id="zoom-fit" title="Fit all (0)">Fit</button>
+          <button id="zoom-today" title="Today only (T)">Today</button>
+          <button id="zoom-box" title="Box zoom: drag on the chart to zoom in (Z, or hold Shift and drag)">Box</button>
+        </div>
+        <div id="studies">
+          <button id="ext" title="Pre-market and after-hours bars (stocks)">Ext</button>
+          <button data-study="vol" title="Volume">Vol</button>
+          <button data-study="vwap" title="VWAP, resets daily (intraday only)">VWAP</button>
+          <button data-study="ma" title="Moving averages: SMA 20 (yellow), SMA 50 (purple)">MA</button>
         </div>
         <div id="types">
           <button data-type="candles" class="active">Candles</button>
@@ -25,7 +33,10 @@
         </div>
         <div id="status"></div>
       </div>
-      <div id="chart"></div>
+      <div id="chart">
+        <div id="legend"></div>
+        <div id="zoom-rect" hidden></div>
+      </div>
     </div>
 
     <aside id="sidebar">
@@ -38,11 +49,14 @@
         </div>
         <div id="tv-msg"></div>
       </div>
+      <div id="wl-head">
+        <span>Symbol</span><span>Last</span><span>Chg%</span><span title="Pre-market / after-hours change">Ext</span>
+      </div>
+      <ul id="watchlist"></ul>
+      <div id="add-error"></div>
       <form id="add-form">
         <input id="add-input" placeholder="Add symbol (AAPL, BTCUSDT)" autocomplete="off" spellcheck="false" />
       </form>
-      <div id="add-error"></div>
-      <ul id="watchlist"></ul>
     </aside>
 
     <script src="../node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>

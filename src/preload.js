@@ -5,7 +5,8 @@ const on = (channel) => (cb) => ipcRenderer.on(channel, (_e, payload) => cb(payl
 contextBridge.exposeInMainWorld("api", {
   loadState: () => ipcRenderer.invoke("state:load"),
   saveState: (state) => ipcRenderer.invoke("state:save", state),
-  candles: (symbol, timeframe, limit, live) => ipcRenderer.invoke("candles", symbol, timeframe, limit, live),
+  candles: (symbol, timeframe, limit, live, extended) =>
+    ipcRenderer.invoke("candles", symbol, timeframe, limit, live, extended),
   quotes: (symbols) => ipcRenderer.invoke("quotes", symbols),
 
   subscribe: (sub) => ipcRenderer.invoke("live:subscribe", sub),

@@ -1,15 +1,27 @@
-const { createChart, CandlestickSeries, LineSeries, CrosshairMode } = LightweightCharts;
+const { createChart, CandlestickSeries, LineSeries, HistogramSeries, CrosshairMode, LineStyle } = LightweightCharts;
 
 const TIMEFRAMES = ["1m", "5m", "15m", "1h", "1d"];
 const STOCK_POLL_MS = 2000; // stocks have no free stream, so poll fast
 const STOCK_QUOTE_POLL_MS = 5000;
 const ZOOM_SENSITIVITY = 0.004; // higher = faster wheel zoom
 const MIN_BARS = 5;
+const RIGHT_OFFSET = 5;
+const UP = "#26a69a";
+const DOWN = "#ef5350";
+const UP_EXT = "rgba(38, 166, 154, 0.4)"; // pre-market / after-hours bars are drawn faded
+const DOWN_EXT = "rgba(239, 83, 80, 0.4)";
 
 const $ = (id) => document.getElementById(id);
 const isCrypto = (s) => /(USDT|USDC|BUSD)$/.test(s);
 
-let state = { watchlist: [], symbol: "", timeframe: "5m", tvListId: null };
+let state = {
+  watchlist: [],
+  symbol: "",
+  timeframe: "5m",
+  tvListId: null,
+  extended: true, // pre-market and after-hours bars for stocks
+  studies: { vol: true, vwap: true, ma: true },
+};
 let chartType = "candles";
 let quotes = {};
 let lastBars = [];
@@ -22,26 +34,109 @@ const chart = createChart($("chart"), {
   grid: { vertLines: { color: "#1e222d" }, horzLines: { color: "#1e222d" } },
   crosshair: { mode: CrosshairMode.Normal },
   rightPriceScale: { borderColor: "#2a2e39" },
-  timeScale: { borderColor: "#2a2e39", timeVisible: true, secondsVisible: false, rightOffset: 5 },
+  timeScale: { borderColor: "#2a2e39", timeVisible: true, secondsVisible: false, rightOffset: RIGHT_OFFSET },
   // wheel / pinch are handled by our own (much faster) handler below
   handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
   handleScale: { mouseWheel: false, pinch: false, axisPressedMouseMove: true },
 });
 
 let series = null;
+let prevCloseLine = null;
 
 function makeSeries() {
   if (series) chart.removeSeries(series);
+  prevCloseLine = null;
   series =
     chartType === "candles"
       ? chart.addSeries(CandlestickSeries, {
-          upColor: "#26a69a",
-          downColor: "#ef5350",
-          wickUpColor: "#26a69a",
-          wickDownColor: "#ef5350",
+          upColor: UP,
+          downColor: DOWN,
+          wickUpColor: UP,
+          wickDownColor: DOWN,
           borderVisible: false,
         })
       : chart.addSeries(LineSeries, { color: "#2962ff", lineWidth: 2 });
+}
+
+// ---------- studies: volume, VWAP, moving averages ----------
+const quiet = { lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
+const volSeries = chart.addSeries(HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "vol", ...quiet });
+chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+const vwapSeries = chart.addSeries(LineSeries, { color: "#ff9800", ...quiet });
+const ma20Series = chart.addSeries(LineSeries, { color: "#f7c948", ...quiet });
+const ma50Series = chart.addSeries(LineSeries, { color: "#ab47bc", ...quiet });
+
+const localDay = (t) => new Date(t * 1000).toDateString();
+
+function sma(bars, n) {
+  const out = [];
+  let sum = 0;
+  bars.forEach((b, i) => {
+    sum += b.close;
+    if (i >= n) sum -= bars[i - n].close;
+    if (i >= n - 1) out.push({ time: tzShift(b.time), value: sum / n });
+  });
+  return out;
+}
+
+// Session VWAP, reset at each local day.
+function vwap(bars) {
+  const out = [];
+  let day = null;
+  let pv = 0;
+  let vol = 0;
+  for (const b of bars) {
+    if (localDay(b.time) !== day) {
+      day = localDay(b.time);
+      pv = vol = 0;
+      // the chart joins points across gaps; a line segment takes its start point's color
+      if (out.length) out[out.length - 1].color = "transparent";
+    }
+    pv += ((b.high + b.low + b.close) / 3) * b.volume;
+    vol += b.volume;
+    if (vol > 0) out.push({ time: tzShift(b.time), value: pv / vol });
+  }
+  return out;
+}
+
+// shortcut: recomputes every study on each live tick (~500 bars), fine at this size.
+function renderStudies() {
+  const { vol, vwap: showVwap, ma } = state.studies;
+  const intraday = state.timeframe !== "1d";
+  volSeries.setData(
+    vol
+      ? lastBars.map((b, i) => ({
+          time: tzShift(b.time),
+          value: b.volume,
+          color: b.close >= (lastBars[i - 1]?.close ?? b.open) ? "rgba(38,166,154,0.35)" : "rgba(239,83,80,0.35)",
+        }))
+      : []
+  );
+  vwapSeries.setData(showVwap && intraday ? vwap(lastBars) : []);
+  ma20Series.setData(ma ? sma(lastBars, 20) : []);
+  ma50Series.setData(ma ? sma(lastBars, 50) : []);
+  chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.1, bottom: vol ? 0.25 : 0.1 } });
+  renderPrevClose();
+}
+
+// Dashed line at the previous regular-session close (stocks only; crypto has no close).
+function renderPrevClose() {
+  if (!series) return;
+  const q = quotes[state.symbol];
+  const price = q && !q.error && !isCrypto(state.symbol) ? q.price - q.change : null;
+  if (prevCloseLine && prevCloseLine.options().price === price) return;
+  if (prevCloseLine) series.removePriceLine(prevCloseLine);
+  prevCloseLine =
+    price == null
+      ? null
+      : series.createPriceLine({
+          price,
+          color: "#787b86",
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: "Prev close",
+        });
 }
 
 // lightweight-charts renders timestamps as UTC; shift so axis shows local time.
@@ -49,14 +144,16 @@ const tzShift = (t) => t - new Date(t * 1000).getTimezoneOffset() * 60;
 
 function toPoint(b) {
   const time = tzShift(b.time);
-  return chartType === "candles"
-    ? { time, open: b.open, high: b.high, low: b.low, close: b.close }
-    : { time, value: b.close };
+  if (chartType !== "candles") return { time, value: b.close, ...(b.ext && { color: "rgba(41, 98, 255, 0.45)" }) };
+  const p = { time, open: b.open, high: b.high, low: b.low, close: b.close };
+  if (b.ext) p.color = p.wickColor = b.close >= b.open ? UP_EXT : DOWN_EXT;
+  return p;
 }
 
-function fmt(n) {
+// `ref` picks the decimals (e.g. a price change formatted like its price)
+function fmt(n, ref = n) {
   if (n == null || isNaN(n)) return "-";
-  const abs = Math.abs(n);
+  const abs = Math.abs(ref);
   const digits = abs >= 1 ? 2 : abs >= 0.01 ? 4 : 6;
   return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: digits });
 }
@@ -101,15 +198,108 @@ $("chart").addEventListener(
   { passive: false }
 );
 
+// Default view: only the latest day's bars (from local midnight of the last bar). Daily bars fit all.
+function showToday() {
+  const ts = chart.timeScale();
+  const n = lastBars.length;
+  if (!n || state.timeframe === "1d") return ts.fitContent();
+  const midnight = new Date(lastBars[n - 1].time * 1000).setHours(0, 0, 0, 0) / 1000;
+  const first = lastBars.findIndex((b) => b.time >= midnight);
+  ts.setVisibleLogicalRange({ from: Math.min(first, n - MIN_BARS) - 0.5, to: n - 1 + RIGHT_OFFSET });
+}
+
 $("zoom-in").onclick = () => zoomBy(1.6);
 $("zoom-out").onclick = () => zoomBy(1 / 1.6);
 $("zoom-fit").onclick = () => chart.timeScale().fitContent();
+$("zoom-today").onclick = showToday;
+
+// Drag to zoom: with the box tool on (or holding Shift), drag across the chart to zoom to that time span.
+let boxMode = false;
+let boxStart = null;
+
+function setBoxMode(on) {
+  boxMode = on;
+  $("zoom-box").classList.toggle("active", on);
+  $("chart").classList.toggle("boxing", on);
+}
+
+$("zoom-box").onclick = () => setBoxMode(!boxMode);
+
+// capture phase, so the chart's own drag-to-pan never sees this mousedown
+$("chart").addEventListener(
+  "mousedown",
+  (e) => {
+    if (e.button !== 0 || !(boxMode || e.shiftKey)) return;
+    const rect = $("chart").getBoundingClientRect();
+    const paneWidth = rect.width - chart.priceScale("right").width();
+    const x = e.clientX - rect.left;
+    if (x > paneWidth) return; // on the price axis: keep its own drag-to-scale
+    e.stopPropagation();
+    e.preventDefault();
+    boxStart = { x, paneWidth };
+    drawBox(x);
+  },
+  true
+);
+
+function drawBox(x) {
+  const box = $("zoom-rect");
+  const cx = Math.max(0, Math.min(x, boxStart.paneWidth));
+  box.style.left = Math.min(boxStart.x, cx) + "px";
+  box.style.width = Math.abs(cx - boxStart.x) + "px";
+  box.hidden = false;
+  return cx;
+}
+
+window.addEventListener("mousemove", (e) => {
+  if (boxStart) drawBox(e.clientX - $("chart").getBoundingClientRect().left);
+});
+
+window.addEventListener("mouseup", (e) => {
+  if (!boxStart) return;
+  const x = drawBox(e.clientX - $("chart").getBoundingClientRect().left);
+  const ts = chart.timeScale();
+  const a = ts.coordinateToLogical(Math.min(boxStart.x, x));
+  const b = ts.coordinateToLogical(Math.max(boxStart.x, x));
+  boxStart = null;
+  $("zoom-rect").hidden = true;
+  if (a == null || b == null || b - a < 1) return; // a click, not a drag
+  const mid = (a + b) / 2;
+  const half = Math.max(b - a, MIN_BARS) / 2;
+  ts.setVisibleLogicalRange({ from: mid - half, to: mid + half });
+  setBoxMode(false);
+});
 
 window.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
   if (e.key === "+" || e.key === "=") zoomBy(1.4);
   else if (e.key === "-" || e.key === "_") zoomBy(1 / 1.4);
   else if (e.key === "0") chart.timeScale().fitContent();
+  else if (e.key === "t" || e.key === "T") showToday();
+  else if (e.key === "z" || e.key === "Z") setBoxMode(!boxMode);
+  else if (e.key === "Escape") setBoxMode(false);
+});
+
+// ---------- legend (OHLC of the bar under the cursor, else the last bar) ----------
+function renderLegend(i = lastBars.length - 1) {
+  const b = lastBars[i];
+  if (!b) return ($("legend").innerHTML = "");
+  const prev = lastBars[i - 1]?.close ?? b.open;
+  const chg = b.close - prev;
+  const dir = chg >= 0 ? "up" : "down";
+  const sign = chg >= 0 ? "+" : "";
+  const vol = b.volume ? Intl.NumberFormat(undefined, { notation: "compact" }).format(b.volume) : "-";
+  $("legend").innerHTML =
+    `O <b class="${dir}">${fmt(b.open)}</b> H <b class="${dir}">${fmt(b.high)}</b> ` +
+    `L <b class="${dir}">${fmt(b.low)}</b> C <b class="${dir}">${fmt(b.close)}</b> ` +
+    `<b class="${dir}">${sign}${fmt(chg, b.close)} (${sign}${((chg / prev) * 100).toFixed(2)}%)</b> Vol <b>${vol}</b>` +
+    (b.ext ? ` <span class="tag">${b.ext === "pre" ? "Pre-market" : "After hours"}</span>` : "");
+}
+
+let hoverIndex = null;
+chart.subscribeCrosshairMove((p) => {
+  hoverIndex = p.time && p.logical != null ? Math.round(p.logical) : null;
+  renderLegend(hoverIndex ?? undefined);
 });
 
 // ---------- data ----------
@@ -118,12 +308,14 @@ async function loadChart() {
   setStatus("Loading...");
   subscribeLive();
   try {
-    const bars = await api.candles(state.symbol, state.timeframe);
+    const bars = await api.candles(state.symbol, state.timeframe, undefined, false, state.extended);
     if (token !== loadToken) return;
     lastBars = bars;
     makeSeries();
     series.setData(bars.map(toPoint));
-    chart.timeScale().fitContent();
+    renderStudies();
+    renderLegend();
+    showToday();
     markLive();
     updateTitle();
   } catch (e) {
@@ -140,6 +332,8 @@ function applyBar(bar) {
   series.update(toPoint(bar));
   if (last && last.time === bar.time) lastBars[lastBars.length - 1] = bar;
   else lastBars.push(bar);
+  renderStudies();
+  if (hoverIndex == null) renderLegend();
   markLive();
   updateTitle();
 }
@@ -149,7 +343,7 @@ async function pollChart() {
   if (isCrypto(state.symbol)) return; // crypto arrives over the WebSocket
   const token = loadToken;
   try {
-    const bars = await api.candles(state.symbol, state.timeframe, 5, true);
+    const bars = await api.candles(state.symbol, state.timeframe, 5, true, state.extended);
     if (token !== loadToken) return;
     bars.slice(-3).forEach(applyBar);
   } catch {
@@ -172,8 +366,8 @@ function setStatus(text, live = false) {
 }
 
 function markLive() {
-  const how = isCrypto(state.symbol) ? "streaming" : "polling";
-  setStatus(`Live (${how}) ${new Date().toLocaleTimeString()}`, true);
+  $("status").title = isCrypto(state.symbol) ? "Streaming" : "Polling";
+  setStatus(`Live ${new Date().toLocaleTimeString()}`, true);
 }
 
 // ---------- live feed ----------
@@ -214,6 +408,30 @@ function renderToolbar() {
   }
 }
 
+// Ext refetches (it changes which bars exist); the other toggles only redraw.
+function renderStudyButtons() {
+  $("ext").classList.toggle("active", state.extended);
+  document.querySelectorAll("#studies [data-study]").forEach((b) => {
+    b.classList.toggle("active", state.studies[b.dataset.study]);
+  });
+}
+
+$("ext").onclick = () => {
+  state.extended = !state.extended;
+  persist();
+  renderStudyButtons();
+  loadChart();
+};
+
+document.querySelectorAll("#studies [data-study]").forEach((b) => {
+  b.onclick = () => {
+    state.studies = { ...state.studies, [b.dataset.study]: !state.studies[b.dataset.study] };
+    persist();
+    renderStudyButtons();
+    renderStudies();
+  };
+});
+
 document.querySelectorAll("#types button").forEach((b) => {
   b.onclick = () => {
     chartType = b.dataset.type;
@@ -221,11 +439,33 @@ document.querySelectorAll("#types button").forEach((b) => {
     const range = chart.timeScale().getVisibleLogicalRange();
     makeSeries();
     series.setData(lastBars.map(toPoint));
+    renderPrevClose();
     if (range) chart.timeScale().setVisibleLogicalRange(range);
   };
 });
 
 // ---------- watchlist ----------
+// Company / coin logos from financialmodelingprep.com (no key); a letter badge when there is none.
+const logoMissing = new Set();
+function logo(sym) {
+  const base = isCrypto(sym) ? sym.replace(/(USDT|USDC|BUSD)$/, "USD") : sym;
+  const fallback = () => {
+    const s = document.createElement("span");
+    s.className = "logo";
+    s.textContent = sym.replace(/^\^/, "")[0] || "?";
+    return s;
+  };
+  if (logoMissing.has(sym) || !/^[A-Z0-9.-]+$/.test(base)) return fallback();
+  const img = document.createElement("img");
+  img.className = "logo";
+  img.src = `https://financialmodelingprep.com/image-stock/${encodeURIComponent(base)}.png`;
+  img.onerror = () => {
+    logoMissing.add(sym);
+    img.replaceWith(fallback());
+  };
+  return img;
+}
+
 function renderWatchlist() {
   const ul = $("watchlist");
   ul.innerHTML = "";
@@ -233,14 +473,18 @@ function renderWatchlist() {
     const q = quotes[sym];
     const li = document.createElement("li");
     li.className = sym === state.symbol ? "active" : "";
-    const dir = q && !q.error ? (q.change >= 0 ? "up" : "down") : "";
-    const sign = q && q.changePct > 0 ? "+" : "";
+    const ok = q && !q.error;
+    const pct = (v) => (v > 0 ? "+" : "") + v.toFixed(2) + "%";
+    const cls = (v) => (v >= 0 ? "up" : "down");
+    const hasExt = ok && q.extChangePct != null;
     li.innerHTML = `
-      <span class="sym"></span>
-      <span class="px ${dir}">${q && !q.error ? fmt(q.price) : q?.error ? "n/a" : "..."}</span>
-      <span class="chg ${dir}">${q && !q.error ? sign + q.changePct.toFixed(2) + "%" : ""}</span>
+      <span class="sym"><span class="logo"></span><span class="name"></span></span>
+      <span class="px">${ok ? fmt(q.price) : q?.error ? "n/a" : "..."}</span>
+      <span class="chg ${ok ? cls(q.changePct) : ""}">${ok ? pct(q.changePct) : ""}</span>
+      <span class="ext ${hasExt ? cls(q.extChangePct) : ""}" title="${hasExt ? "Ext price " + fmt(q.extPrice) : ""}">${hasExt ? pct(q.extChangePct) : ""}</span>
       <span class="rm" title="Remove">x</span>`;
-    li.querySelector(".sym").textContent = sym;
+    li.querySelector(".name").textContent = sym;
+    li.querySelector(".logo").replaceWith(logo(sym));
     li.onclick = () => selectSymbol(sym);
     li.querySelector(".rm").onclick = (e) => {
       e.stopPropagation();
@@ -300,6 +544,7 @@ async function refreshQuotes(symbols) {
   try {
     quotes = { ...quotes, ...(await api.quotes(symbols)) };
     renderWatchlist();
+    renderPrevClose();
   } catch {
     /* retry next tick */
   }
@@ -388,6 +633,7 @@ $("tv-lists").onchange = (e) => {
 (async () => {
   state = { ...state, ...(await api.loadState()) };
   renderToolbar();
+  renderStudyButtons();
   renderWatchlist();
   loadChart();
   refreshQuotes(state.watchlist);

@@ -7,19 +7,22 @@ TradingView watchlist.
 Built with Electron and TradingView's open-source
 [lightweight-charts](https://github.com/tradingview/lightweight-charts).
 
+> **Personal use only.** This app is meant for personal, non-commercial use. Do not sell it,
+> bundle it into a paid product or service, or use it for any commercial purpose. The free
+> market data it reads (Binance, Yahoo Finance, company logos) has its own terms, which also
+> restrict commercial use.
+
 ## Download
 
-Grab the file for your system from the
+Grab the dmg for your Mac from the
 [latest release](https://github.com/sasharevzin/candle-watch/releases/latest). No Node.js or
-any other tooling is needed.
+any other tooling is needed. Releases are built for macOS only; Windows and Linux users can
+build it themselves (see below).
 
 | System | File | How to run |
 |---|---|---|
 | macOS (Apple Silicon) | `CandleWatch-<version>-mac-arm64.dmg` | Open the dmg, drag the app to Applications |
 | macOS (Intel) | `CandleWatch-<version>-mac-x64.dmg` | Same as above |
-| Windows | `CandleWatch-Setup-<version>-x64.exe` | Run the installer |
-| Windows (no install) | `CandleWatch-<version>-win-portable-x64.exe` | Double click, nothing is installed |
-| Linux | `CandleWatch-<version>-linux-x86_64.AppImage` | `chmod +x` it, then run it |
 
 ### macOS first launch
 
@@ -30,25 +33,34 @@ Either right click the app, choose **Open**, then **Open** again, or run:
 xattr -cr "/Applications/Candle Watch.app"
 ```
 
-### Windows first launch
-
-SmartScreen may warn about an unknown publisher. Click **More info**, then **Run anyway**.
-
 ## Using it
 
 **Chart**
 
 - Pick a timeframe at the top: `1m`, `5m`, `15m`, `1h`, `1d`.
+- On launch (and when you switch symbol or timeframe) intraday charts show only the latest day.
+  **Today** (key `T`) goes back to that view, **Fit** (key `0`) shows all loaded history.
 - Switch between **Candles** and **Line**.
-- Zoom: mouse wheel (or trackpad pinch) zooms around the cursor. Buttons `-`, `+`, `Fit`,
-  or keys `-`, `+`, `0`. Two-finger sideways swipe pans. Drag the chart to scroll.
-- The status at the top right shows `Live (streaming)` for crypto or `Live (polling)` for stocks,
-  with the time of the last update.
+- Zoom: mouse wheel (or trackpad pinch) zooms around the cursor. Buttons `-`, `+`, or keys
+  `-`, `+`. Two-finger sideways swipe pans. Drag the chart to scroll.
+- Box zoom: click **Box** (key `Z`), then drag across the chart to zoom into that time span.
+  Holding Shift while dragging does the same without the button. `Esc` cancels.
+- **Ext** shows pre-market and after-hours bars for stocks (on by default). They are drawn faded,
+  and the legend tags them.
+- **Vol** volume bars, **VWAP** (intraday, resets each day), **MA** simple moving averages
+  20 (yellow) and 50 (purple). A dashed **Prev close** line marks the previous session close for stocks.
+- The legend at the top left shows open, high, low, close, change and volume of the bar under
+  the cursor, or of the latest bar.
+- The status at the top right shows `Live` and the time of the last update. Hover it to see
+  whether the symbol is streaming (crypto) or polling (stocks).
 
 **Watchlist**
 
+- Columns: **Symbol** (with its logo), **Last** regular-session price, **Chg%** change from the
+  previous close, **Ext** pre-market or after-hours change from the regular close (stocks only,
+  shown outside regular hours). Hover an Ext value to see the extended-hours price.
 - Click a symbol to chart it.
-- Type a symbol in the box at the top of the sidebar and press Enter to add it.
+- Type a symbol in the box at the bottom of the sidebar and press Enter to add it.
   Examples: `AAPL`, `SPY`, `BTCUSDT`, `BTC-USD`, `^VIX`, `EURUSD=X`, `ES=F`.
 - Hover a row and click `x` to remove it.
 - Your list, selected symbol and timeframe are saved between launches.
@@ -71,6 +83,7 @@ is skipped, and the panel tells you how many.
 |---|---|---|
 | Crypto pairs ending in `USDT`, `USDC`, `BUSD` | Binance public market data (REST and WebSocket) | Real-time stream, no key |
 | Everything else | Yahoo Finance chart endpoint | Unofficial, can be delayed, rate limited or change without notice |
+| Symbol logos | `financialmodelingprep.com/image-stock/` | Public images, no key; a letter badge when missing |
 | Watchlist import | Your TradingView session | Reads your lists from `tradingview.com/api/v1/symbols_list/all/` |
 
 The app does not use TradingView's market data feed, which is licensed and not meant for use
@@ -97,12 +110,12 @@ npm run dist:win     # installer and portable exe
 npm run dist:linux   # AppImage
 ```
 
-Output goes to `dist/`. Each build target must be run on its own OS, or use the CI workflow below.
+Output goes to `dist/`. Each build target must be run on its own OS.
 
 ## Releasing
 
-`.github/workflows/release.yml` builds macOS (arm64 and x64), Windows and Linux on GitHub Actions
-and attaches them to a **draft** release. To cut a release:
+`.github/workflows/release.yml` builds the macOS dmg (arm64 and x64) on GitHub Actions and
+attaches it to a **draft** release. To cut a release:
 
 ```sh
 npm version patch      # or minor / major, this also tags vX.Y.Z
@@ -124,3 +137,7 @@ src/renderer.js     Chart, zoom, watchlist UI
 
 State is stored in `state.json` inside the app's user data folder
 (`~/Library/Application Support/candle-watch` on macOS).
+
+## License
+
+Personal, non-commercial use only. No commercial use of any kind is permitted.

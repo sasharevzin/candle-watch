@@ -38,8 +38,8 @@ function createWindow() {
 app.whenReady().then(() => {
   ipcMain.handle("state:load", () => loadState());
   ipcMain.handle("state:save", (_e, state) => saveState(state));
-  ipcMain.handle("candles", (_e, symbol, timeframe, limit, live) =>
-    providers.candles(symbol, timeframe, limit, live)
+  ipcMain.handle("candles", (_e, symbol, timeframe, limit, live, extended) =>
+    providers.candles(symbol, timeframe, limit, live, extended)
   );
   ipcMain.handle("quotes", (_e, symbols) => providers.quotes(symbols));
 
