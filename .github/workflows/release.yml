@@ -23,6 +23,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # electron-builder uploads both arches in parallel; without an existing draft each upload
+      # creates its own, splitting the files across duplicate drafts
+      - name: Create draft release
+        if: startsWith(github.ref, 'refs/tags/')
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "${GITHUB_REF_NAME#v}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Build and upload to draft release
         # dmg only: the zip target exists for auto-update, which this app does not use
         run: npx electron-builder --mac dmg --arm64 --x64 --publish always
