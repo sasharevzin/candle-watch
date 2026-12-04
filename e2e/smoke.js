@@ -141,10 +141,14 @@ app.whenReady().then(async () => {
     await wait(200);
     const before = await js("chart.timeScale().getVisibleLogicalRange()");
     await js("document.getElementById('zoom-box').click()");
-    const y = 300;
-    wc.sendInputEvent({ type: "mouseDown", x: 200, y, button: "left", clickCount: 1 });
-    wc.sendInputEvent({ type: "mouseMove", x: 300, y, button: "left" });
-    wc.sendInputEvent({ type: "mouseUp", x: 400, y, button: "left", clickCount: 1 });
+    // DOM events, not OS input: OS input does not reach the window under xvfb on CI
+    await js(`{
+      const at = (type, x, target) => target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 300 }));
+      const canvas = document.querySelector("#chart canvas");
+      at("mousedown", 200, canvas);
+      at("mousemove", 300, window);
+      at("mouseup", 400, window);
+    }`);
     await wait(300);
     const after = await js("chart.timeScale().getVisibleLogicalRange()");
     assert.ok(after.to - after.from < (before.to - before.from) / 2, `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
