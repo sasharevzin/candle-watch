@@ -1,0 +1,55 @@
+name: Release
+
+# Every push to main that changes the app runs the tests, then builds and publishes a new
+# patch release. Installed apps see it as the latest release and offer to update.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "test/**", "e2e/**", ".github/workflows/test.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release # one at a time, so two pushes never pick the same version
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  release:
+    needs: test
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags, to find the last version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Pick the next version
+        id: version
+        run: |
+          last=$(git tag -l 'v*' --sort=-v:refname | head -1)
+          IFS=. read -r major minor patch <<< "${last#v}"
+          next="$major.$minor.$((patch + 1))"
+          npm version "$next" --no-git-tag-version
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+      - name: Build
+        # dmg only: the zip is for electron-updater, which cannot update an unsigned Mac app;
+        # src/updater.js installs from the dmg instead
+        run: npx electron-builder --mac dmg --arm64 --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Publish
+        run: |
+          gh release create "v$V" --target "$GITHUB_SHA" --title "$V" --generate-notes --latest \
+            "dist/CandleWatch-$V-mac-arm64.dmg" "dist/CandleWatch-$V-mac-x64.dmg"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          V: ${{ steps.version.outputs.version }}

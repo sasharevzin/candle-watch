@@ -3,10 +3,12 @@ name: Tests
 on:
   push:
     branches: [main]
+    paths: ["**.md", "test/**", "e2e/**", ".github/workflows/test.yml"]
   pull_request:
+  workflow_call:
 
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.workflow }}-${{ github.ref }} # separate when release.yml calls it
   cancel-in-progress: true
 
 jobs:

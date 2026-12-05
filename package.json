@@ -10,8 +10,7 @@
     "dist:mac": "electron-builder --mac",
     "dist:win": "electron-builder --win",
     "dist:linux": "electron-builder --linux",
-    "test:app": "electron e2e/smoke.js",
-    "release": "sh scripts/release.sh"
+    "test:app": "electron e2e/smoke.js"
   },
   "type": "commonjs",
   "dependencies": {

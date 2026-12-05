@@ -15,7 +15,7 @@ Built with Electron and TradingView's open-source
 ## Download
 
 Grab the dmg for your Mac from the
-[latest release](https://github.com/sasharevzin/candle-watch-releases/releases/latest). No Node.js or
+[latest release](https://github.com/sasharevzin/candle-watch/releases/latest). No Node.js or
 any other tooling is needed. Releases are built for macOS only; Windows and Linux users can
 build it themselves (see below).
 
@@ -122,7 +122,7 @@ npm run test:app    # boots the real app with canned market data and clicks thro
 ```
 
 GitHub Actions runs both on every push to `main` and on pull requests
-(`.github/workflows/test.yml`). `npm run release` runs them too before building.
+(`.github/workflows/test.yml`). A release only builds when they pass.
 
 ## Build the binaries yourself
 
@@ -136,17 +136,11 @@ Output goes to `dist/`. Each build target must be run on its own OS.
 
 ## Releasing
 
-Releases are built on a Mac and published to the public
-[candle-watch-releases](https://github.com/sasharevzin/candle-watch-releases) repo with your `gh`
-login (this repo is private). Installed apps then offer the update. From an up to date `main`:
-
-```sh
-npm run release              # patch: 1.0.4 to 1.0.5
-npm run release -- minor     # or major
-```
-
-It runs both test suites, bumps the version and tags it, builds the arm64 and x64 dmgs, pushes
-the commit and tag, and publishes the release.
+Every push to `main` that changes the app releases it: `.github/workflows/release.yml` runs the
+tests, bumps the patch version from the last `v*` tag, builds the arm64 and x64 dmgs on a macOS
+runner and publishes them as the latest release. Installed apps then offer the update. Pushes that
+only touch docs or tests do not release. The version in `package.json` is not bumped in the repo;
+the tags are the source of truth.
 
 ## Project layout
 
