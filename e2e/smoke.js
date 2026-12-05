@@ -33,8 +33,18 @@ const yahoo = {
     result: [
       {
         meta: {
+          longName: "Apple Inc.",
+          fullExchangeName: "NASDAQ",
+          instrumentType: "EQUITY",
+          currency: "USD",
           regularMarketPrice: 101,
           regularMarketChangePercent: 1,
+          regularMarketVolume: 42000000,
+          regularMarketDayLow: 98,
+          regularMarketDayHigh: 103,
+          fiftyTwoWeekLow: 80,
+          fiftyTwoWeekHigh: 120,
+          regularMarketTime: CLOSE,
           currentTradingPeriod: { regular: { start: OPEN, end: CLOSE } },
           tradingPeriods: { regular: [[{ start: OPEN, end: CLOSE }]] },
         },
@@ -180,10 +190,56 @@ app.whenReady().then(async () => {
     await until(() => js("state.watchlist.includes('TSLA') && state.symbol === 'TSLA'"), "added symbol");
   });
 
+  await check("watchlist drag-and-drop reorders symbols", async () => {
+    await js("reorderWatchlist('TSLA', 'AAPL', false)");
+    assert.deepStrictEqual(await js("state.watchlist"), ["TSLA", "AAPL", "NVDA"]);
+  });
+
+  await check("weekly and monthly timeframes are available and load", async () => {
+    const tfs = await js("[...document.querySelectorAll('#timeframes button')].map(b => b.textContent)");
+    assert.ok(tfs.includes("1w") && tfs.includes("1M"), `tfs: ${tfs}`);
+    await js("[...document.querySelectorAll('#timeframes button')].find(b => b.textContent === '1w').click()");
+    await until(() => js("state.timeframe === '1w' && lastBars.length > 0"), "1w load");
+    await js("[...document.querySelectorAll('#timeframes button')].find(b => b.textContent === '1M').click()");
+    await until(() => js("state.timeframe === '1M' && lastBars.length > 0"), "1M load");
+  });
+
+  await check("BB, MACD, Stoch RSI and Multi indicators toggle and create panes", async () => {
+    for (const k of ["bb", "macd", "stochRsi", "multi"]) {
+      await js(`document.querySelector('[data-ind=${k}]').click()`);
+    }
+    assert.strictEqual(await js("chart.panes().length"), 3);
+    // Open settings modal, edit Multi EMA1 length, save with Ok
+    await js("document.getElementById('ind-settings-btn').click()");
+    assert.strictEqual(await js("document.getElementById('ind-modal').hidden"), false);
+    await js(`{
+      const rows = [...document.querySelectorAll('#ind-body .ind-row')];
+      const ema1 = rows.find(r => r.textContent.includes('EMA1 length')).querySelector('input');
+      ema1.value = '12';
+      ema1.dispatchEvent(new Event('change'));
+      document.getElementById('ind-ok').click();
+    }`);
+    assert.strictEqual(await js("document.getElementById('ind-modal').hidden"), true);
+    assert.strictEqual(await js("state.indicators.multi.emaLengths[0]"), 12);
+    // Turn off sub-pane indicators and verify panes collapse back to 1
+    await js("document.querySelector('[data-ind=macd]').click()");
+    await js("document.querySelector('[data-ind=stochRsi]').click()");
+    assert.strictEqual(await js("chart.panes().length"), 1);
+  });
+
+  await check("Heikin Ashi chart type works and Symbol Details card renders", async () => {
+    await js("document.querySelector('#types [data-type=heikin]').click()");
+    assert.strictEqual(await js("state.chartType"), "heikin");
+    await until(() => js("document.getElementById('sd-body').textContent.includes('Apple Inc.')"), "symbol details");
+    const sdText = await js("document.getElementById('sd-body').textContent");
+    assert.ok(sdText.includes("Day's range") && sdText.includes("52wk range"), sdText);
+  });
+
   await check("state is saved", async () => {
     await wait(200);
     const saved = JSON.parse(fs.readFileSync(path.join(tmp, "state.json"), "utf8"));
-    assert.deepStrictEqual(saved.watchlist, ["AAPL", "NVDA", "TSLA"]);
+    assert.deepStrictEqual(saved.watchlist, ["TSLA", "AAPL", "NVDA"]);
+    assert.strictEqual(saved.indicators.multi.emaLengths[0], 12);
   });
 
   await check("no errors in the renderer console", async () => {

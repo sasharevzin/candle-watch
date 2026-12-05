@@ -15,6 +15,8 @@ const TIMEFRAMES = {
   "15m": { binance: "15m", yahoo: { interval: "15m", range: "1mo" } },
   "1h": { binance: "1h", yahoo: { interval: "60m", range: "3mo" } },
   "1d": { binance: "1d", yahoo: { interval: "1d", range: "2y" } },
+  "1w": { binance: "1w", yahoo: { interval: "1wk", range: "10y" } },
+  "1M": { binance: "1M", yahoo: { interval: "1mo", range: "max" } },
 };
 
 async function getJson(url) {
@@ -24,7 +26,8 @@ async function getJson(url) {
 }
 
 // Short Yahoo ranges used when we only need the latest bars (live polling)
-const LIVE_RANGE = { "1m": "1d", "5m": "1d", "15m": "1d", "60m": "5d", "1d": "5d" };
+const LIVE_RANGE = { "1m": "1d", "5m": "1d", "15m": "1d", "60m": "5d", "1d": "5d", "1wk": "1mo", "1mo": "3mo" };
+const NON_INTRADAY_INTERVALS = new Set(["1d", "1wk", "1mo"]);
 
 // Regular-session [start, end) windows (unix seconds) from a Yahoo chart result.
 function regularSessions(meta) {
@@ -55,7 +58,7 @@ async function candles(symbol, timeframe, limit = 500, live = false, extended = 
 
   const { interval } = tf.yahoo;
   const range = live ? LIVE_RANGE[interval] : tf.yahoo.range;
-  const prePost = extended && interval !== "1d" ? "&includePrePost=true" : "";
+  const prePost = extended && !NON_INTRADAY_INTERVALS.has(interval) ? "&includePrePost=true" : "";
   const data = await getJson(
     `${YAHOO}/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}${prePost}`
   );
@@ -159,4 +162,89 @@ async function quotes(symbols) {
   return out;
 }
 
-module.exports = { candles, quotes, TIMEFRAMES };
+function marketStatusFromPeriods(cp, nowSec = Math.floor(Date.now() / 1000)) {
+  if (!cp) return "Market closed";
+  const inPeriod = (p) => p && nowSec >= p.start && nowSec < p.end;
+  if (inPeriod(cp.regular)) return "Market open";
+  if (inPeriod(cp.pre)) return "Pre-market";
+  if (inPeriod(cp.post)) return "After hours";
+  return "Market closed";
+}
+
+async function symbolDetails(symbol) {
+  if (isCrypto(symbol)) {
+    const [t, klines] = await Promise.all([
+      getJson(`${BINANCE}/ticker/24hr?symbol=${symbol}`),
+      getJson(`${BINANCE}/klines?symbol=${symbol}&interval=1d&limit=365`),
+    ]);
+    const m = symbol.match(/^(.+?)(USDT|USDC|BUSD)$/);
+    const quoteCur = m ? m[2] : "USD";
+    const baseName = m ? `${m[1]} / ${quoteCur}` : symbol;
+    const vols30 = klines.slice(-30).map((k) => +k[5]).filter((v) => v > 0);
+    const avgVolume30d = vols30.length ? vols30.reduce((a, b) => a + b, 0) / vols30.length : null;
+    let week52Low = Infinity;
+    let week52High = -Infinity;
+    for (const k of klines) {
+      const lo = +k[3];
+      const hi = +k[2];
+      if (lo < week52Low) week52Low = lo;
+      if (hi > week52High) week52High = hi;
+    }
+    return {
+      symbol,
+      name: baseName,
+      exchange: "BINANCE",
+      instrumentType: "Crypto",
+      currency: quoteCur,
+      price: +t.lastPrice,
+      change: +t.priceChange,
+      changePct: +t.priceChangePercent,
+      marketStatus: "24/7 Live",
+      lastUpdate: Math.floor(Date.now() / 1000),
+      volume: +t.volume,
+      avgVolume30d,
+      dayLow: +t.lowPrice,
+      dayHigh: +t.highPrice,
+      dayOpen: +t.openPrice,
+      week52Low: Number.isFinite(week52Low) ? week52Low : null,
+      week52High: Number.isFinite(week52High) ? week52High : null,
+    };
+  }
+
+  const data = await getJson(`${YAHOO}/${encodeURIComponent(symbol)}?interval=1d&range=2mo`);
+  const r = data.chart?.result?.[0];
+  if (!r) throw new Error(data.chart?.error?.description || `No data for ${symbol}`);
+  const m = r.meta;
+  const price = m.regularMarketPrice;
+  const pct = m.regularMarketChangePercent;
+  const prev = pct != null ? price / (1 + pct / 100) : m.previousClose ?? m.chartPreviousClose;
+  const change = price - prev;
+  const q = r.indicators?.quote?.[0] || {};
+  const vols = (q.volume || []).filter((v) => v != null && v > 0);
+  const last30 = vols.slice(-30);
+  const avgVolume30d = last30.length ? last30.reduce((a, b) => a + b, 0) / last30.length : null;
+  const opens = (q.open || []).filter((v) => v != null);
+  const dayOpen = opens.length ? opens[opens.length - 1] : prev;
+
+  return {
+    symbol,
+    name: m.longName || m.shortName || symbol,
+    exchange: m.fullExchangeName || m.exchangeName || "",
+    instrumentType: m.instrumentType || "",
+    currency: m.currency || "USD",
+    price,
+    change,
+    changePct: prev ? (change / prev) * 100 : 0,
+    marketStatus: marketStatusFromPeriods(m.currentTradingPeriod),
+    lastUpdate: m.regularMarketTime || Math.floor(Date.now() / 1000),
+    volume: m.regularMarketVolume ?? (vols.length ? vols[vols.length - 1] : null),
+    avgVolume30d,
+    dayLow: m.regularMarketDayLow ?? null,
+    dayHigh: m.regularMarketDayHigh ?? null,
+    dayOpen,
+    week52Low: m.fiftyTwoWeekLow ?? null,
+    week52High: m.fiftyTwoWeekHigh ?? null,
+  };
+}
+
+module.exports = { candles, quotes, symbolDetails, TIMEFRAMES };

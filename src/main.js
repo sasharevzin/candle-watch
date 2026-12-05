@@ -43,6 +43,7 @@ app.whenReady().then(() => {
     providers.candles(symbol, timeframe, limit, live, extended)
   );
   ipcMain.handle("quotes", (_e, symbols) => providers.quotes(symbols));
+  ipcMain.handle("details", (_e, symbol) => providers.symbolDetails(symbol));
 
   ipcMain.handle("tv:status", () => tradingview.status());
   ipcMain.handle("tv:login", () => tradingview.login());

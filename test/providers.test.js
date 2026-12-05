@@ -65,6 +65,24 @@ test("crypto candles come from Binance klines", async () => {
   assert.deepStrictEqual(bars, [{ time: 1796394600, open: 1, high: 3, low: 0.5, close: 2, volume: 10 }]);
 });
 
+test("weekly and monthly timeframes map to Binance and Yahoo without prePost", async () => {
+  mockFetch(yahoo({}, [OPEN], [10]));
+  await providers.candles("AAPL", "1w", 500, false, true);
+  assert.match(calls[0], /interval=1wk&range=10y$/);
+
+  mockFetch(yahoo({}, [OPEN], [10]));
+  await providers.candles("AAPL", "1M", 500, false, true);
+  assert.match(calls[0], /interval=1mo&range=max$/);
+
+  mockFetch([[1796394600000, "1", "3", "0.5", "2", "10"]]);
+  await providers.candles("BTCUSDT", "1w");
+  assert.match(calls[0], /interval=1w/);
+
+  mockFetch([[1796394600000, "1", "3", "0.5", "2", "10"]]);
+  await providers.candles("BTCUSDT", "1M");
+  assert.match(calls[0], /interval=1M/);
+});
+
 test("stock quote includes the after-hours price", async () => {
   const meta = {
     regularMarketPrice: 100,
@@ -98,4 +116,28 @@ test("a failing symbol reports an error without failing the others", async () =>
   const q = await providers.quotes(["BAD", "AAPL"]);
   assert.ok(q.BAD.error);
   assert.strictEqual(q.AAPL.price, 5);
+});
+
+test("symbolDetails returns metadata, 30d avg volume and ranges for stocks", async () => {
+  const meta = {
+    longName: "Invesco QQQ Trust",
+    fullExchangeName: "NASDAQ",
+    instrumentType: "ETF",
+    currency: "USD",
+    regularMarketPrice: 500,
+    regularMarketChangePercent: -2,
+    regularMarketVolume: 50000000,
+    regularMarketDayLow: 495,
+    regularMarketDayHigh: 510,
+    fiftyTwoWeekLow: 400,
+    fiftyTwoWeekHigh: 550,
+    regularMarketTime: OPEN,
+  };
+  mockFetch(yahoo(meta, [OPEN, OPEN + 86400], [505, 500]));
+  const d = await providers.symbolDetails("QQQ");
+  assert.strictEqual(d.name, "Invesco QQQ Trust");
+  assert.strictEqual(d.exchange, "NASDAQ");
+  assert.strictEqual(d.dayLow, 495);
+  assert.strictEqual(d.week52High, 550);
+  assert.strictEqual(d.avgVolume30d, 5);
 });

@@ -26,9 +26,15 @@
           <button data-study="vol" title="Volume">Vol</button>
           <button data-study="vwap" title="VWAP, resets daily (intraday only)">VWAP</button>
           <button data-study="ma" title="Moving averages: SMA 20 (yellow), SMA 50 (purple)">MA</button>
+          <button data-ind="bb" title="Bollinger Bands (right-click for settings)">BB</button>
+          <button data-ind="macd" title="MACD (right-click for settings)">MACD</button>
+          <button data-ind="stochRsi" title="Stochastic RSI (right-click for settings)">Stoch</button>
+          <button data-ind="multi" title="MultiSmaEmaBb_RRB (right-click for settings)">Multi</button>
+          <button id="ind-settings-btn" title="Edit indicator settings">&#9881;</button>
         </div>
         <div id="types">
           <button data-type="candles" class="active">Candles</button>
+          <button data-type="heikin" title="Heikin Ashi candles">Heikin Ashi</button>
           <button data-type="line">Line</button>
         </div>
         <div id="status"></div>
@@ -44,6 +50,16 @@
         <span>Symbol</span><span>Last</span><span>Chg%</span><span title="Pre-market / after-hours change">Ext</span>
       </div>
       <ul id="watchlist"></ul>
+      <section id="sym-details">
+        <div id="sd-head">
+          <div id="sd-sym-wrap">
+            <span id="sd-logo"></span>
+            <span id="sd-sym"></span>
+          </div>
+          <button id="sd-toggle" title="Collapse/expand symbol details">&#9662;</button>
+        </div>
+        <div id="sd-body"></div>
+      </section>
       <div id="add-error"></div>
       <div id="tv">
         <div id="tv-msg"></div>
@@ -61,6 +77,33 @@
         </div>
       </div>
     </aside>
+
+    <div id="ind-modal" hidden>
+      <div id="ind-dialog" role="dialog" aria-modal="true">
+        <div id="ind-header">
+          <span id="ind-title">MultiSmaEmaBb_RRB</span>
+          <button id="ind-close" title="Close">&times;</button>
+        </div>
+        <div id="ind-picker">
+          <button data-tab="multi" class="active">MultiSmaEmaBb_RRB</button>
+          <button data-tab="bb">BB</button>
+          <button data-tab="macd">MACD</button>
+          <button data-tab="stochRsi">Stoch RSI</button>
+        </div>
+        <div id="ind-subtabs">
+          <button data-subtab="inputs" class="active">Inputs</button>
+          <button data-subtab="style">Style</button>
+        </div>
+        <div id="ind-body"></div>
+        <div id="ind-footer">
+          <button id="ind-defaults">Defaults</button>
+          <div class="ind-actions">
+            <button id="ind-cancel">Cancel</button>
+            <button id="ind-ok" class="primary">Ok</button>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <script src="../node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
     <script src="indicators.js"></script>

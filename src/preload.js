@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("api", {
   candles: (symbol, timeframe, limit, live, extended) =>
     ipcRenderer.invoke("candles", symbol, timeframe, limit, live, extended),
   quotes: (symbols) => ipcRenderer.invoke("quotes", symbols),
+  details: (symbol) => ipcRenderer.invoke("details", symbol),
 
   subscribe: (sub) => ipcRenderer.invoke("live:subscribe", sub),
   onLiveCandle: on("live:candle"),
