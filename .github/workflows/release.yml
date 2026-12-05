@@ -47,8 +47,11 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - name: Publish
+        # notes: this version's section of RELEASE.md, else GitHub's list of commits
         run: |
-          gh release create "v$V" --target "$GITHUB_SHA" --title "$V" --generate-notes --latest \
+          awk -v h="## $V" '$0 == h {on = 1; next} /^## / {on = 0} on' RELEASE.md > notes.md
+          if grep -q '[^[:space:]]' notes.md; then notes=(--notes-file notes.md); else notes=(--generate-notes); fi
+          gh release create "v$V" --target "$GITHUB_SHA" --title "$V" "${notes[@]}" --latest \
             "dist/CandleWatch-$V-mac-arm64.dmg" "dist/CandleWatch-$V-mac-x64.dmg"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

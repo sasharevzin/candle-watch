@@ -115,6 +115,21 @@ async function cryptoQuotes(symbols) {
   return out;
 }
 
+// Regular-session price and change from Yahoo chart meta, shared by the watchlist and the details
+// card so both always show the same change.
+function regularChange(m) {
+  const price = m.regularMarketPrice;
+  const pct = m.regularMarketChangePercent;
+  const prev = pct != null ? price / (1 + pct / 100) : m.previousClose ?? m.chartPreviousClose;
+  const change = price - prev;
+  return { price, prev, change, changePct: prev ? (change / prev) * 100 : 0 };
+}
+
+// True from pre-market open to after-hours close today, the only time stock prices move.
+function isTrading(cp, nowSec = Date.now() / 1000) {
+  return nowSec >= (cp?.pre || cp?.regular)?.start && nowSec < (cp?.post || cp?.regular)?.end;
+}
+
 // Regular-session price and change, plus the latest pre-market / after-hours price when the
 // newest bar is outside the regular session (extPrice, extChangePct vs the regular price).
 async function stockQuote(symbol) {
@@ -124,11 +139,8 @@ async function stockQuote(symbol) {
   const r = data.chart?.result?.[0];
   if (!r) throw new Error(data.chart?.error?.description || `No data for ${symbol}`);
   const m = r.meta;
-  const price = m.regularMarketPrice;
-  const pct = m.regularMarketChangePercent;
-  const prev = pct != null ? price / (1 + pct / 100) : m.previousClose ?? m.chartPreviousClose;
-  const change = price - prev;
-  const out = { price, change, changePct: prev ? (change / prev) * 100 : 0 };
+  const { price, change, changePct } = regularChange(m);
+  const out = { price, change, changePct, trading: isTrading(m.currentTradingPeriod) };
 
   const ts = r.timestamp || [];
   const closes = r.indicators.quote[0].close || [];
@@ -215,10 +227,7 @@ async function symbolDetails(symbol) {
   const r = data.chart?.result?.[0];
   if (!r) throw new Error(data.chart?.error?.description || `No data for ${symbol}`);
   const m = r.meta;
-  const price = m.regularMarketPrice;
-  const pct = m.regularMarketChangePercent;
-  const prev = pct != null ? price / (1 + pct / 100) : m.previousClose ?? m.chartPreviousClose;
-  const change = price - prev;
+  const { price, prev, change, changePct } = regularChange(m);
   const q = r.indicators?.quote?.[0] || {};
   const vols = (q.volume || []).filter((v) => v != null && v > 0);
   const last30 = vols.slice(-30);
@@ -234,7 +243,7 @@ async function symbolDetails(symbol) {
     currency: m.currency || "USD",
     price,
     change,
-    changePct: prev ? (change / prev) * 100 : 0,
+    changePct,
     marketStatus: marketStatusFromPeriods(m.currentTradingPeriod),
     lastUpdate: m.regularMarketTime || Math.floor(Date.now() / 1000),
     volume: m.regularMarketVolume ?? (vols.length ? vols[vols.length - 1] : null),
@@ -247,4 +256,4 @@ async function symbolDetails(symbol) {
   };
 }
 
-module.exports = { candles, quotes, symbolDetails, TIMEFRAMES };
+module.exports = { candles, quotes, symbolDetails, isTrading };

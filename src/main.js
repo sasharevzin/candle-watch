@@ -1,6 +1,7 @@
-const { app, BrowserWindow, ipcMain, dialog } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, Menu } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const store = require("./store");
 const providers = require("./providers");
 const tradingview = require("./tradingview");
 const { createLive } = require("./live");
@@ -9,17 +10,8 @@ const updater = require("./updater");
 const DEFAULT_WATCHLIST = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "AAPL", "TSLA", "NVDA", "SPY"];
 const stateFile = () => path.join(app.getPath("userData"), "state.json");
 
-function loadState() {
-  try {
-    return JSON.parse(fs.readFileSync(stateFile(), "utf8"));
-  } catch {
-    return { watchlist: DEFAULT_WATCHLIST, symbol: DEFAULT_WATCHLIST[0], timeframe: "5m" };
-  }
-}
-
-function saveState(state) {
-  fs.writeFileSync(stateFile(), JSON.stringify(state, null, 2));
-}
+const loadState = () =>
+  store.load(stateFile(), { watchlist: DEFAULT_WATCHLIST, symbol: DEFAULT_WATCHLIST[0], timeframe: "5m" });
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -38,7 +30,7 @@ function createWindow() {
 
 app.whenReady().then(() => {
   ipcMain.handle("state:load", () => loadState());
-  ipcMain.handle("state:save", (_e, state) => saveState(state));
+  ipcMain.handle("state:save", (_e, state) => store.save(stateFile(), state));
   ipcMain.handle("candles", (_e, symbol, timeframe, limit, live, extended) =>
     providers.candles(symbol, timeframe, limit, live, extended)
   );
@@ -66,6 +58,30 @@ app.whenReady().then(() => {
     }
   });
   ipcMain.handle("live:subscribe", (_e, sub) => live.subscribe(sub));
+
+  // The standard Mac menus, plus Check for Updates in the app menu
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        role: "appMenu",
+        submenu: [
+          { role: "about" },
+          { label: "Check for Updates…", click: () => updater.check(true) },
+          { type: "separator" },
+          { role: "services" },
+          { type: "separator" },
+          { role: "hide" },
+          { role: "hideOthers" },
+          { role: "unhide" },
+          { type: "separator" },
+          { role: "quit" },
+        ],
+      },
+      { role: "editMenu" },
+      { role: "viewMenu" },
+      { role: "windowMenu" },
+    ])
+  );
 
   createWindow();
   updater.start();

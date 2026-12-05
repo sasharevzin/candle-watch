@@ -242,6 +242,19 @@ app.whenReady().then(async () => {
     assert.strictEqual(saved.indicators.multi.emaLengths[0], 12);
   });
 
+  await check("polls never overlap and slow down when the market is closed", async () => {
+    const runs = await js(`(async () => {
+      let runs = 0;
+      const tick = poller(() => { runs++; return new Promise((r) => setTimeout(r, 50)); }, () => true);
+      tick();
+      tick(); // still busy: skipped
+      await new Promise((r) => setTimeout(r, 100));
+      tick(); // slow mode, ran under a minute ago: skipped
+      return runs;
+    })()`);
+    assert.strictEqual(runs, 1);
+  });
+
   await check("no errors in the renderer console", async () => {
     assert.deepStrictEqual(errors, []);
   });

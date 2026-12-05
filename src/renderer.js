@@ -4,6 +4,7 @@ const TIMEFRAMES = ["1m", "5m", "15m", "1h", "1d", "1w", "1M"];
 const isIntraday = (tf) => !["1d", "1w", "1M"].includes(tf);
 const STOCK_POLL_MS = 2000; // stocks have no free stream, so poll fast
 const STOCK_QUOTE_POLL_MS = 5000;
+const SLOW_POLL_MS = 60000; // market closed or window hidden: prices barely move, so poll gently
 const ZOOM_SENSITIVITY = 0.004; // higher = faster wheel zoom
 const MIN_BARS = 5;
 const RIGHT_OFFSET = 5;
@@ -489,6 +490,26 @@ async function pollChart() {
   } catch {
     /* transient network error, next tick retries */
   }
+}
+
+// A symbol not quoted yet counts as trading, so its first quote comes fast.
+const stocksTrading = (symbols) => symbols.some((s) => quotes[s]?.trading !== false);
+
+// Wraps a poll so ticks never overlap (a late reply could overwrite newer data) and, while
+// slow() is true or the window is hidden, it runs only once per SLOW_POLL_MS.
+function poller(fn, slow) {
+  let busy = false;
+  let last = 0;
+  return async () => {
+    if (busy || ((document.hidden || slow()) && Date.now() - last < SLOW_POLL_MS)) return;
+    busy = true;
+    last = Date.now();
+    try {
+      await fn();
+    } finally {
+      busy = false;
+    }
+  };
 }
 
 function updateTitle() {
@@ -1265,8 +1286,9 @@ $("sd-toggle").onclick = () => {
   loadSymbolDetails();
   refreshQuotes(state.watchlist);
 
-  setInterval(pollChart, STOCK_POLL_MS);
-  setInterval(() => refreshQuotes(state.watchlist.filter((s) => !isCrypto(s))), STOCK_QUOTE_POLL_MS);
+  const stocks = () => state.watchlist.filter((s) => !isCrypto(s));
+  setInterval(poller(pollChart, () => !stocksTrading([state.symbol])), STOCK_POLL_MS);
+  setInterval(poller(() => refreshQuotes(stocks()), () => !stocksTrading(stocks())), STOCK_QUOTE_POLL_MS);
 
   const { connected } = await api.tvStatus();
   renderTv(connected);

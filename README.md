@@ -29,7 +29,8 @@ build it themselves (see below).
 The app checks GitHub for a newer release at launch and every 6 hours. When there is one it asks
 **Update** or **Later**; **Update** downloads it, replaces the app and restarts it. This needs the
 app in a folder you can write to, such as `/Applications`. Run from the dmg or Downloads, it opens
-the download page instead.
+the download page instead. To check right away, pick **Candle Watch > Check for Updates...** in the
+menu bar.
 
 ### macOS first launch
 
@@ -44,10 +45,10 @@ xattr -cr "/Applications/Candle Watch.app"
 
 **Chart**
 
-- Pick a timeframe at the top: `1m`, `5m`, `15m`, `1h`, `1d`.
+- Pick a timeframe at the top: `1m`, `5m`, `15m`, `1h`, `1d`, `1w`, `1M`.
 - On launch (and when you switch symbol or timeframe) intraday charts show only the latest day.
   **Today** (key `T`) goes back to that view, **Fit** (key `0`) shows all loaded history.
-- Switch between **Candles** and **Line**.
+- Switch between **Candles**, **Heikin Ashi** and **Line**.
 - Zoom: mouse wheel (or trackpad pinch) zooms around the cursor. Buttons `-`, `+`, or keys
   `-`, `+`. Two-finger sideways swipe pans. Drag the chart to scroll.
 - Box zoom: click **Box** (key `Z`), then drag across the chart to zoom into that time span.
@@ -56,6 +57,9 @@ xattr -cr "/Applications/Candle Watch.app"
   and the legend tags them.
 - **Vol** volume bars, **VWAP** (intraday, resets each day), **MA** simple moving averages
   20 (yellow) and 50 (purple). A dashed **Prev close** line marks the previous session close for stocks.
+- Indicators: **BB** Bollinger Bands, **MACD** and **Stoch** (Stochastic RSI) in their own panes
+  below the chart, and **Multi**, a set of SMA, EMA and Bollinger Band lines. Right-click a button,
+  or click the gear, to change lengths, sources and colors.
 - The legend at the top left shows open, high, low, close, change and volume of the bar under
   the cursor, or of the latest bar.
 - The status at the top right shows `Live` and the time of the last update. Hover it to see
@@ -66,11 +70,15 @@ xattr -cr "/Applications/Candle Watch.app"
 - Columns: **Symbol** (with its logo), **Last** regular-session price, **Chg%** change from the
   previous close, **Ext** pre-market or after-hours change from the regular close (stocks only,
   shown outside regular hours). Hover an Ext value to see the extended-hours price.
-- Click a symbol to chart it.
+- Click a symbol to chart it. Drag rows to reorder them.
 - Type a symbol in the box at the bottom of the sidebar and press Enter to add it.
   Examples: `AAPL`, `SPY`, `BTCUSDT`, `BTC-USD`, `^VIX`, `EURUSD=X`, `ES=F`.
 - Hover a row and click `x` to remove it.
-- Your list, selected symbol and timeframe are saved between launches.
+- Below the list, **Symbol Details** shows the name, exchange, price, market status, volume
+  against its 30-day average, and the day and 52-week ranges. The arrow collapses it.
+- Your list, selected symbol, timeframe and chart settings are saved between launches.
+- Stock prices refresh every 2 to 5 seconds while the market is open (pre-market to after hours),
+  and once a minute when it is closed or the window is hidden.
 
 **Import your TradingView watchlist**
 
@@ -117,7 +125,8 @@ If `npm install` skips Electron's download step, run `node node_modules/electron
 ## Tests
 
 ```sh
-npm test            # unit tests: data parsing, extended hours, indicators, symbol mapping, updater
+npm test            # unit tests: data parsing, extended hours, indicators, symbol mapping,
+                    # saved state, updater
 npm run test:app    # boots the real app with canned market data and clicks through the UI
 ```
 
@@ -127,7 +136,7 @@ GitHub Actions runs both on every push to `main` and on pull requests
 ## Build the binaries yourself
 
 ```sh
-npm run dist:mac     # dmg and zip, on macOS
+npm run dist:mac     # dmg, on macOS
 npm run dist:win     # installer and portable exe
 npm run dist:linux   # AppImage
 ```
@@ -142,23 +151,29 @@ runner and publishes them as the latest release. Installed apps then offer the u
 only touch docs or tests do not release. The version in `package.json` is not bumped in the repo;
 the tags are the source of truth.
 
+Release notes come from [RELEASE.md](RELEASE.md): each change that ships adds a line under the
+next version (the last tag plus 1), and the workflow uses that section as the GitHub release
+notes. Without one it lists the commits instead.
+
 ## Project layout
 
 ```
-src/main.js         Electron main process, IPC, saved state
+src/main.js         Electron main process, IPC, app menu
+src/store.js        Saved state: atomic writes, a broken file is kept aside
 src/providers.js    Binance and Yahoo candle and quote fetching
 src/live.js         Binance WebSocket live feed
 src/tradingview.js  TradingView sign-in, watchlist import and Export list file parsing
 src/preload.js      Safe bridge between main and renderer
 src/renderer.js     Chart, zoom, watchlist UI
 src/updater.js      Checks GitHub releases and installs updates (macOS)
-src/indicators.js   VWAP and moving averages, shared by the chart and the tests
+src/indicators.js   VWAP, moving averages, BB, MACD, Stoch RSI, Heikin Ashi (chart and tests)
 test/               Unit tests (node --test)
 e2e/smoke.js        App smoke test (Electron)
 ```
 
 State is stored in `state.json` inside the app's user data folder
-(`~/Library/Application Support/candle-watch` on macOS).
+(`~/Library/Application Support/candle-watch` on macOS). If it is ever unreadable, the app starts
+with the default watchlist and keeps the old file next to it as `state.json.broken-<time>`.
 
 ## License
 

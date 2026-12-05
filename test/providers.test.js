@@ -141,3 +141,17 @@ test("symbolDetails returns metadata, 30d avg volume and ranges for stocks", asy
   assert.strictEqual(d.week52High, 550);
   assert.strictEqual(d.avgVolume30d, 5);
 });
+
+test("isTrading covers pre-market to after-hours and nothing else", () => {
+  const cp = {
+    pre: { start: PRE, end: OPEN },
+    regular: { start: OPEN, end: CLOSE },
+    post: { start: CLOSE, end: CLOSE + 4 * 3600 },
+  };
+  assert.strictEqual(providers.isTrading(cp, PRE - 1), false);
+  assert.strictEqual(providers.isTrading(cp, PRE), true);
+  assert.strictEqual(providers.isTrading(cp, CLOSE + 3600), true);
+  assert.strictEqual(providers.isTrading(cp, CLOSE + 4 * 3600), false);
+  assert.strictEqual(providers.isTrading({ regular: { start: OPEN, end: CLOSE } }, PRE + 60), false);
+  assert.strictEqual(providers.isTrading(undefined, OPEN), false);
+});
