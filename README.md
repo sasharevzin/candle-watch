@@ -112,6 +112,8 @@ npm install
 npm start
 ```
 
+If `npm install` skips Electron's download step, run `node node_modules/electron/install.js`.
+
 ## Tests
 
 ```sh
@@ -120,9 +122,7 @@ npm run test:app    # boots the real app with canned market data and clicks thro
 ```
 
 GitHub Actions runs both on every push to `main` and on pull requests
-(`.github/workflows/test.yml`). A release only builds when they pass.
-
-If `npm install` skips Electron's download step, run `node node_modules/electron/install.js`.
+(`.github/workflows/test.yml`). `npm run release` runs them too before building.
 
 ## Build the binaries yourself
 
@@ -136,17 +136,17 @@ Output goes to `dist/`. Each build target must be run on its own OS.
 
 ## Releasing
 
-`.github/workflows/release.yml` runs the tests, builds the macOS dmg (arm64 and x64) on GitHub
-Actions and publishes it as a release of the public
-[candle-watch-releases](https://github.com/sasharevzin/candle-watch-releases) repo. Installed apps
-then offer the update. It needs a `RELEASES_TOKEN` Actions secret: a fine-grained token with
-Contents read and write on `candle-watch-releases`. To cut a release:
+Releases are built on a Mac and published to the public
+[candle-watch-releases](https://github.com/sasharevzin/candle-watch-releases) repo with your `gh`
+login (this repo is private). Installed apps then offer the update. From an up to date `main`:
 
 ```sh
-npm version patch      # or minor / major, this also tags vX.Y.Z
-git push --follow-tags
+npm run release              # patch: 1.0.4 to 1.0.5
+npm run release -- minor     # or major
 ```
 
+It runs both test suites, bumps the version and tags it, builds the arm64 and x64 dmgs, pushes
+the commit and tag, and publishes the release.
 
 ## Project layout
 

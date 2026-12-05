@@ -10,7 +10,8 @@
     "dist:mac": "electron-builder --mac",
     "dist:win": "electron-builder --win",
     "dist:linux": "electron-builder --linux",
-    "test:app": "electron e2e/smoke.js"
+    "test:app": "electron e2e/smoke.js",
+    "release": "sh scripts/release.sh"
   },
   "type": "commonjs",
   "dependencies": {
@@ -36,12 +37,6 @@
     ],
     "directories": {
       "output": "dist"
-    },
-    "publish": {
-      "provider": "github",
-      "owner": "sasharevzin",
-      "repo": "candle-watch-releases",
-      "releaseType": "draft"
     },
     "mac": {
       "category": "public.app-category.finance",
