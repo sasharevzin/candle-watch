@@ -6,7 +6,7 @@
 // persistent session. You type your credentials into TradingView itself (2FA / captcha
 // work), we never see them, and we only keep the resulting session cookie.
 
-const { BrowserWindow, session } = require("electron");
+const electron = () => require("electron");
 
 const PARTITION = "persist:tradingview";
 const ORIGIN = "https://www.tradingview.com";
@@ -14,7 +14,7 @@ const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 
 const ses = () => {
-  const s = session.fromPartition(PARTITION);
+  const s = electron().session.fromPartition(PARTITION);
   s.setUserAgent(UA);
   return s;
 };
@@ -30,6 +30,7 @@ async function status() {
 
 // Opens the sign-in window; resolves true once logged in, false if the window is closed first.
 function login() {
+  const { BrowserWindow } = electron();
   return new Promise((resolve) => {
     const win = new BrowserWindow({
       width: 520,
