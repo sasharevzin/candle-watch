@@ -142,6 +142,23 @@ test("symbolDetails returns metadata, 30d avg volume and ranges for stocks", asy
   assert.strictEqual(d.avgVolume30d, 5);
 });
 
+test("searchSymbols finds crypto and Yahoo company matches", async () => {
+  mockFetch({
+    quotes: [
+      { symbol: "NVDA", shortname: "NVIDIA Corporation", exchDisp: "NASDAQ", quoteType: "EQUITY" },
+      { symbol: "OPT1", shortname: "Ignored Option", quoteType: "OPTION" },
+    ],
+  });
+  const res = await providers.searchSymbols("nvidia");
+  assert.strictEqual(res.length, 1);
+  assert.strictEqual(res[0].symbol, "NVDA");
+  assert.strictEqual(res[0].name, "NVIDIA Corporation");
+
+  mockFetch({ quotes: [] });
+  const cryptoRes = await providers.searchSymbols("bitcoin");
+  assert.strictEqual(cryptoRes[0].symbol, "BTCUSDT");
+});
+
 test("isTrading covers pre-market to after-hours and nothing else", () => {
   const cp = {
     pre: { start: PRE, end: OPEN },

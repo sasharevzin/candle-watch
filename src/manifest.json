@@ -1,0 +1,8 @@
+{
+  "name": "Candle Watch",
+  "short_name": "CandleWatch",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#131722",
+  "theme_color": "#131722"
+}

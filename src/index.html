@@ -2,11 +2,15 @@
 <html>
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://financialmodelingprep.com"
     />
     <title>Candle Watch</title>
+    <link rel="manifest" href="manifest.json" />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
@@ -31,6 +35,14 @@
           <button data-ind="stochRsi" title="Stochastic RSI (right-click for settings)">Stoch</button>
           <button data-ind="multi" title="MultiSmaEmaBb_RRB (right-click for settings)">Multi</button>
           <button id="ind-settings-btn" title="Edit indicator settings">&#9881;</button>
+          <button id="alerts-btn" title="Price &amp; indicator alerts">
+            <svg class="tb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            Alerts<span id="alerts-badge" hidden>0</span>
+          </button>
+          <button id="mobile-btn" title="Open on phone (LAN web access)">
+            <svg class="tb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            Phone
+          </button>
         </div>
         <div id="types">
           <button data-type="candles" class="active">Candles</button>
@@ -46,10 +58,29 @@
     </div>
 
     <aside id="sidebar">
+      <div id="wl-bar">
+        <select id="wl-select" title="Switch watchlist"></select>
+        <button id="wl-add" title="New watchlist">+</button>
+        <button id="wl-rename" title="Rename watchlist">&#9998;</button>
+        <button id="wl-del" title="Delete watchlist">&times;</button>
+      </div>
+      <form id="wl-form" hidden>
+        <input id="wl-name-input" placeholder="Watchlist name" autocomplete="off" />
+        <button type="submit">OK</button>
+        <button type="button" id="wl-form-cancel">&times;</button>
+      </form>
+      <div id="add-wrap">
+        <form id="add-form">
+          <input id="add-input" placeholder="Search ticker or company (Apple, VIX, BTC)" autocomplete="off" spellcheck="false" />
+          <button id="add-btn" type="submit" title="Add symbol">+</button>
+        </form>
+        <ul id="add-suggest" hidden></ul>
+      </div>
+      <div id="add-error"></div>
       <div id="wl-head">
         <span>Symbol</span><span>Last</span><span>Chg%</span><span title="Pre-market / after-hours change">Ext</span>
       </div>
-      <ul id="watchlist"></ul>
+      <div id="watchlist"></div>
       <section id="sym-details">
         <div id="sd-head">
           <div id="sd-sym-wrap">
@@ -60,7 +91,6 @@
         </div>
         <div id="sd-body"></div>
       </section>
-      <div id="add-error"></div>
       <div id="tv">
         <div id="tv-msg"></div>
         <div id="tv-connected" hidden>
@@ -69,9 +99,6 @@
           <button id="tv-logout">Sign out</button>
         </div>
         <div id="tv-buttons">
-          <form id="add-form">
-            <input id="add-input" placeholder="Add symbol (AAPL)" autocomplete="off" spellcheck="false" />
-          </form>
           <button id="tv-file" title="Import a .txt file from TradingView's watchlist menu, Export list">Import</button>
           <button id="tv-connect" title="Connect your TradingView account watchlists">TradingView</button>
         </div>
@@ -105,8 +132,80 @@
       </div>
     </div>
 
+    <div id="alerts-modal" hidden>
+      <div id="alerts-dialog" class="modal-box" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <span>Alerts &amp; Notifications</span>
+          <div class="modal-head-actions">
+            <button id="alerts-eye-btn" type="button" title="Show/hide alert lines on chart"></button>
+            <button id="alerts-close" title="Close">&times;</button>
+          </div>
+        </div>
+        <form id="alert-form">
+          <div class="alert-row">
+            <input id="alert-sym" placeholder="Symbol" required style="width:90px" />
+            <select id="alert-kind" style="flex:1">
+              <option value="price">Price level</option>
+              <option value="macd_cross">MACD crossover</option>
+              <option value="ma_cross">MA crossover (main chart)</option>
+            </select>
+          </div>
+          <div id="alert-price-fields" class="alert-row">
+            <select id="alert-cond" style="width:110px">
+              <option value="above">Price &ge;</option>
+              <option value="below">Price &le;</option>
+            </select>
+            <input id="alert-price" type="number" step="any" placeholder="Target price" style="flex:1" />
+          </div>
+          <div id="alert-cross-fields" class="alert-row" hidden>
+            <select id="alert-dir" style="flex:1">
+              <option value="any">Any crossover (Bullish or Bearish)</option>
+              <option value="bullish">Bullish (crosses above)</option>
+              <option value="bearish">Bearish (crosses below)</option>
+            </select>
+          </div>
+          <div id="alert-ma-fields" class="alert-grid" hidden>
+            <select id="alert-ma-type">
+              <option value="sma">SMA</option>
+              <option value="ema">EMA</option>
+            </select>
+            <input id="alert-ma-fast" type="number" min="1" value="20" title="Fast MA length" placeholder="Fast (20)" />
+            <input id="alert-ma-slow" type="number" min="2" value="50" title="Slow MA length" placeholder="Slow (50)" />
+          </div>
+          <div class="alert-row">
+            <input id="alert-note" placeholder="Optional note (e.g. Breakout)" />
+            <button type="submit" class="primary">Add</button>
+          </div>
+        </form>
+        <ul id="alerts-list"></ul>
+      </div>
+    </div>
+
+    <div id="mobile-modal" hidden>
+      <div id="mobile-dialog" class="modal-box" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <span>Open on Phone</span>
+          <button id="mobile-close" title="Close">&times;</button>
+        </div>
+        <div class="mobile-body">
+          <p>Open this address in Safari or Chrome on your phone (same Wi-Fi):</p>
+          <div id="mobile-urls"></div>
+          <p class="mobile-hint">Tip: In Safari tap Share &rarr; Add to Home Screen to use Candle Watch as an app.</p>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast-box"></div>
+
+    <nav id="mobile-nav">
+      <button data-view="chart" class="active">Chart</button>
+      <button data-view="watchlist">Watchlist</button>
+    </nav>
+
     <script src="../node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+    <script src="web-api.js"></script>
     <script src="indicators.js"></script>
+    <script src="alerts.js"></script>
     <script src="renderer.js"></script>
   </body>
 </html>
