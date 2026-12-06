@@ -22,6 +22,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Install Electron binary
+        run: node -e "require('electron')"
       - name: Unit tests
         run: npm test
       - name: App smoke test

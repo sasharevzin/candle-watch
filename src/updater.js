@@ -4,7 +4,7 @@
 // so this does it by hand: ask GitHub for the latest published release, offer it, download the
 // dmg for this CPU, then a small shell script swaps the app bundle once we have quit and relaunches it.
 
-const { app, dialog, shell, BrowserWindow } = require("electron");
+const electron = () => require("electron");
 const { execFile, spawn } = require("child_process");
 const { pipeline } = require("stream/promises");
 const { Readable, Transform } = require("stream");
@@ -31,12 +31,13 @@ const run = (cmd, args) =>
     execFile(cmd, args, (err, stdout) => (err ? reject(err) : resolve(stdout)))
   );
 
-const win = () => BrowserWindow.getAllWindows()[0];
+const win = () => electron().BrowserWindow.getAllWindows()[0];
 
 let busy = false;
 
 // manual = picked from the menu: then say what happened, even when there is nothing to do.
 async function check(manual = false) {
+  const { app, dialog } = electron();
   const tell = (message, detail) => manual && dialog.showMessageBox(win(), { type: "info", message, detail });
   if (busy) return;
   if (!app.isPackaged || process.platform !== "darwin") {
@@ -88,6 +89,7 @@ const SWAP_SCRIPT = `
 `;
 
 async function install(asset, version) {
+  const { app, dialog, shell } = electron();
   const bundle = path.resolve(process.execPath, "../../.."); // .../Candle Watch.app
   try {
     // A translocated or read-only copy (run straight from the dmg or Downloads) cannot replace itself
