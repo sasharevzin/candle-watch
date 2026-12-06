@@ -3,6 +3,15 @@
 Newest first. Each push to main that changes the app publishes the next patch version, and its
 section here becomes the GitHub release notes.
 
+## 1.0.9
+
+- Collapsible vertical watchlist sections: create, rename, reorder sections and drag tickers between lists.
+- Live symbol search & autocomplete by ticker or company name (no `^` needed for indices).
+- Price, MACD crossover and MA crossover alerts with eye toggle for chart lines, chime, toast and desktop/browser notifications.
+- Symbol Details panel expanded with Performance (1W–1Y), Income statement chart and multi-year Seasonals chart (scrollable).
+- Chart preserves your zoom resolution on latest candles when switching symbols or timeframes.
+- Built-in mobile web access (PWA): open Candle Watch from your phone on the same Wi-Fi.
+
 ## 1.0.8
 
 - Candle Watch > Check for Updates... in the menu bar checks for a new version right away.

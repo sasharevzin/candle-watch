@@ -6,6 +6,7 @@
   "scripts": {
     "test": "TZ=America/New_York node --test",
     "start": "electron .",
+    "web": "node src/server.js",
     "dist": "electron-builder",
     "dist:mac": "electron-builder --mac",
     "dist:win": "electron-builder --win",

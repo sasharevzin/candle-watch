@@ -7,6 +7,7 @@ const STOCK_QUOTE_POLL_MS = 5000;
 const SLOW_POLL_MS = 60000; // market closed or window hidden: prices barely move, so poll gently
 const ZOOM_SENSITIVITY = 0.004; // higher = faster wheel zoom
 const MIN_BARS = 5;
+const DEFAULT_VISIBLE_BARS = 90;
 const RIGHT_OFFSET = 5;
 const UP = "#26a69a";
 const DOWN = "#ef5350";
@@ -56,11 +57,16 @@ function mergeIndicators(saved = {}) {
 
 let state = {
   watchlist: [],
+  watchlists: [],
+  activeWatchlistId: "default",
+  alerts: [],
+  showAlertLines: false,
   symbol: "",
   timeframe: "5m",
   tvListId: null,
   extended: true, // pre-market and after-hours bars for stocks
   chartType: "candles",
+  visibleBars: DEFAULT_VISIBLE_BARS,
   detailsCollapsed: false,
   studies: { vol: true, vwap: true, ma: true },
   indicators: defaultIndicators(),
@@ -90,10 +96,12 @@ const chart = createChart($("chart"), {
 
 let series = null;
 let prevCloseLine = null;
+let alertLines = [];
 
 function makeSeries() {
   if (series) chart.removeSeries(series);
   prevCloseLine = null;
+  alertLines = [];
   series =
     state.chartType !== "line"
       ? chart.addSeries(CandlestickSeries, {
@@ -252,6 +260,7 @@ function renderStudies() {
   }
 
   renderPrevClose();
+  renderAlertLines();
 }
 
 // Dashed line at the previous regular-session close (stocks only; crypto has no close).
@@ -294,6 +303,15 @@ function fmt(n, ref = n) {
 }
 
 // ---------- zoom ----------
+let saveZoomTimer = null;
+function rememberZoom(from, to) {
+  const span = Math.round(to - from);
+  if (span < 15 || span > 300) return;
+  state.visibleBars = span;
+  clearTimeout(saveZoomTimer);
+  saveZoomTimer = setTimeout(persist, 400);
+}
+
 // factor > 1 zooms in. `anchorX` (px) keeps the bar under the cursor fixed; defaults to chart center.
 function zoomBy(factor, anchorX) {
   const ts = chart.timeScale();
@@ -309,6 +327,7 @@ function zoomBy(factor, anchorX) {
     to = mid + MIN_BARS / 2;
   }
   ts.setVisibleLogicalRange({ from, to });
+  rememberZoom(from, to);
 }
 
 $("chart").addEventListener(
@@ -333,20 +352,49 @@ $("chart").addEventListener(
   { passive: false }
 );
 
-// Default view: only the latest day's bars (from local midnight of the last bar). Daily/weekly/monthly fit all.
+// Keep the user's comfortable bar resolution anchored at the latest candles across symbols & timeframes.
+function applyLatestView() {
+  const ts = chart.timeScale();
+  const n = lastBars.length;
+  if (!n) return;
+  const span = Math.max(15, Math.min(300, state.visibleBars || DEFAULT_VISIBLE_BARS));
+  const to = n - 1 + RIGHT_OFFSET;
+  const from = Math.max(-0.5, to - span);
+  chart.priceScale("right").applyOptions({ autoScale: true });
+  ts.setVisibleLogicalRange({ from, to });
+}
+
+// Explicit Today button: only the latest day's bars (from local midnight of the last bar). Daily/weekly/monthly use latest view.
 function showToday() {
   const ts = chart.timeScale();
   const n = lastBars.length;
-  if (!n || !isIntraday(state.timeframe)) return ts.fitContent();
+  if (!n || !isIntraday(state.timeframe)) return applyLatestView();
   const midnight = new Date(lastBars[n - 1].time * 1000).setHours(0, 0, 0, 0) / 1000;
   const first = lastBars.findIndex((b) => b.time >= midnight);
   ts.setVisibleLogicalRange({ from: Math.min(first, n - MIN_BARS) - 0.5, to: n - 1 + RIGHT_OFFSET });
 }
 
-$("zoom-in").onclick = () => zoomBy(1.6);
-$("zoom-out").onclick = () => zoomBy(1 / 1.6);
-$("zoom-fit").onclick = () => chart.timeScale().fitContent();
-$("zoom-today").onclick = showToday;
+let viewRaf = null;
+function scheduleLatestView() {
+  applyLatestView();
+  cancelAnimationFrame(viewRaf);
+  viewRaf = requestAnimationFrame(() => {
+    viewRaf = null;
+    applyLatestView();
+  });
+}
+
+function cancelPendingView() {
+  if (viewRaf != null) {
+    cancelAnimationFrame(viewRaf);
+    viewRaf = null;
+  }
+}
+
+$("zoom-in").onclick = () => { cancelPendingView(); zoomBy(1.6); };
+$("zoom-out").onclick = () => { cancelPendingView(); zoomBy(1 / 1.6); };
+$("zoom-fit").onclick = () => { cancelPendingView(); chart.timeScale().fitContent(); };
+$("zoom-today").onclick = () => { cancelPendingView(); showToday(); };
 
 // Drag to zoom: with the box tool on (or holding Shift), drag across the chart to zoom to that time span.
 let boxMode = false;
@@ -406,8 +454,12 @@ window.addEventListener("mouseup", (e) => {
 });
 
 window.addEventListener("keydown", (e) => {
-  if (!$("ind-modal").hidden) {
-    if (e.key === "Escape") closeIndicatorModal();
+  if (!$("ind-modal").hidden || !$("alerts-modal").hidden || !$("mobile-modal").hidden) {
+    if (e.key === "Escape") {
+      closeIndicatorModal();
+      $("alerts-modal").hidden = true;
+      $("mobile-modal").hidden = true;
+    }
     return;
   }
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
@@ -454,9 +506,10 @@ async function loadChart() {
     series.setData(chartBars().map(toPoint));
     renderStudies();
     renderLegend();
-    showToday();
+    scheduleLatestView();
     markLive();
     updateTitle();
+    checkIndicatorAlerts();
   } catch (e) {
     if (token !== loadToken) return;
     setStatus("Error: " + e.message.slice(0, 60));
@@ -477,6 +530,8 @@ function applyBar(bar) {
   markLive();
   updateTitle();
   renderSymbolDetails();
+  checkAlerts(state.symbol, bar.close);
+  checkIndicatorAlerts();
 }
 
 // stocks: poll the latest few bars
@@ -531,9 +586,18 @@ function markLive() {
   setStatus(`Live ${new Date().toLocaleTimeString()}`, true);
 }
 
+function allWatchlistSymbols() {
+  const seen = new Set();
+  for (const w of state.watchlists || []) {
+    for (const s of w.symbols || []) seen.add(s);
+  }
+  for (const s of state.watchlist || []) seen.add(s);
+  return [...seen];
+}
+
 // ---------- live feed ----------
 function subscribeLive() {
-  api.subscribe({ symbols: state.watchlist, symbol: state.symbol, timeframe: state.timeframe });
+  api.subscribe({ symbols: allWatchlistSymbols(), symbol: state.symbol, timeframe: state.timeframe });
 }
 
 api.onLiveCandle(({ symbol, timeframe, bar }) => {
@@ -543,6 +607,7 @@ api.onLiveCandle(({ symbol, timeframe, bar }) => {
 let renderQueued = false;
 api.onLiveQuote((q) => {
   quotes[q.symbol] = q;
+  if (!q.error) checkAlerts(q.symbol, q.price);
   if (renderQueued) return;
   renderQueued = true;
   setTimeout(() => {
@@ -893,135 +958,402 @@ function logo(sym) {
   return img;
 }
 
+let dragKind = null; // "symbol" | "section"
 let dragSym = null;
+let dragFromSecId = null;
+let dragSecId = null;
 
-function reorderWatchlist(fromSym, toSym, placeAfter) {
-  if (!fromSym || !toSym || fromSym === toSym) return;
-  const list = state.watchlist.filter((s) => s !== fromSym);
-  const idx = list.indexOf(toSym);
-  if (idx === -1) return;
-  list.splice(placeAfter ? idx + 1 : idx, 0, fromSym);
-  state.watchlist = list;
+function clearDragClasses() {
+  $("watchlist")
+    .querySelectorAll(".dragging, .drag-over-top, .drag-over-bottom, .drag-over-sec")
+    .forEach((el) => el.classList.remove("dragging", "drag-over-top", "drag-over-bottom", "drag-over-sec"));
+}
+
+function reorderWatchlist(fromSym, toSym, placeAfter, fromSecId = state.activeWatchlistId, toSecId = state.activeWatchlistId) {
+  state.watchlists = moveSymbolBetweenLists(state.watchlists, fromSym, fromSecId, toSecId, toSym, placeAfter);
+  const active = state.watchlists.find((w) => w.id === state.activeWatchlistId);
+  if (active) state.watchlist = [...active.symbols];
   persist();
   renderWatchlist();
 }
 
+const CHEV_SVG = `<svg class="wl-chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 6 8 10 12 6"/></svg>`;
+
 function renderWatchlist() {
-  const ul = $("watchlist");
-  ul.innerHTML = "";
-  for (const sym of state.watchlist) {
-    const q = quotes[sym];
-    const li = document.createElement("li");
-    li.className = sym === state.symbol ? "active" : "";
-    li.draggable = true;
-    li.dataset.symbol = sym;
-    const ok = q && !q.error;
-    const pct = (v) => (v > 0 ? "+" : "") + (Math.abs(v) < 0.005 ? 0 : v).toFixed(2) + "%"; // no "-0.00%"
-    const cls = (v) => (v >= 0 ? "up" : "down");
-    const hasExt = ok && q.extChangePct != null;
-    li.innerHTML = `
-      <span class="sym"><span class="logo"></span><span class="name"></span></span>
-      <span class="px">${ok ? fmt(q.price) : q?.error ? "n/a" : "..."}</span>
-      <span class="chg ${ok ? cls(q.changePct) : ""}">${ok ? pct(q.changePct) : ""}</span>
-      <span class="ext ${hasExt ? cls(q.extChangePct) : ""}" title="${hasExt ? "Ext price " + fmt(q.extPrice) : ""}">${hasExt ? pct(q.extChangePct) : ""}</span>
-      <span class="rm" title="Remove">x</span>`;
-    li.querySelector(".name").textContent = sym;
-    li.querySelector(".logo").replaceWith(logo(sym));
-    li.onclick = () => selectSymbol(sym);
-    li.querySelector(".rm").onclick = (e) => {
-      e.stopPropagation();
-      removeSymbol(sym);
+  const container = $("watchlist");
+  container.innerHTML = "";
+  const lists = state.watchlists.length
+    ? state.watchlists
+    : [{ id: "default", name: "Main", symbols: state.watchlist, collapsed: false }];
+
+  for (const sec of lists) {
+    const secWrap = document.createElement("div");
+    secWrap.className = "wl-section";
+
+    const head = document.createElement("div");
+    head.className = `wl-sec-head${sec.collapsed ? " collapsed" : ""}${sec.id === state.activeWatchlistId ? " active-sec" : ""}`;
+    head.draggable = true;
+    head.dataset.secId = sec.id;
+    head.innerHTML = `${CHEV_SVG}<span class="wl-sec-title"></span>`;
+    head.querySelector(".wl-sec-title").textContent = sec.name;
+
+    head.onclick = () => {
+      sec.collapsed = !sec.collapsed;
+      state.activeWatchlistId = sec.id;
+      state.watchlist = [...sec.symbols];
+      persist();
+      renderWatchlistBar();
+      renderWatchlist();
     };
 
-    li.ondragstart = (e) => {
-      dragSym = sym;
-      li.classList.add("dragging");
+    head.ondragstart = (e) => {
+      dragKind = "section";
+      dragSecId = sec.id;
+      head.classList.add("dragging");
       if (e.dataTransfer) {
         e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData("text/plain", sym);
+        e.dataTransfer.setData("text/plain", "sec:" + sec.id);
       }
     };
-    li.ondragover = (e) => {
+    head.ondragover = (e) => {
       e.preventDefault();
-      if (!dragSym || dragSym === sym) return;
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-      const rect = li.getBoundingClientRect();
-      const after = e.clientY > rect.top + rect.height / 2;
-      li.classList.toggle("drag-over-bottom", after);
-      li.classList.toggle("drag-over-top", !after);
+      if (dragKind === "section" && dragSecId && dragSecId !== sec.id) {
+        const rect = head.getBoundingClientRect();
+        const after = e.clientY > rect.top + rect.height / 2;
+        head.classList.toggle("drag-over-bottom", after);
+        head.classList.toggle("drag-over-top", !after);
+      } else if (dragKind === "symbol" && dragSym) {
+        head.classList.add("drag-over-sec");
+      }
     };
-    li.ondragleave = () => {
-      li.classList.remove("drag-over-top", "drag-over-bottom");
+    head.ondragleave = () => {
+      head.classList.remove("drag-over-top", "drag-over-bottom", "drag-over-sec");
     };
-    li.ondrop = (e) => {
+    head.ondrop = (e) => {
       e.preventDefault();
-      const from = dragSym || e.dataTransfer?.getData("text/plain");
-      const rect = li.getBoundingClientRect();
-      const after = e.clientY > rect.top + rect.height / 2;
-      li.classList.remove("drag-over-top", "drag-over-bottom");
-      dragSym = null;
-      reorderWatchlist(from, sym, after);
+      head.classList.remove("drag-over-top", "drag-over-bottom", "drag-over-sec");
+      if (dragKind === "section" && dragSecId && dragSecId !== sec.id) {
+        const rect = head.getBoundingClientRect();
+        const after = e.clientY > rect.top + rect.height / 2;
+        state.watchlists = reorderSections(state.watchlists, dragSecId, sec.id, after);
+        dragKind = dragSecId = null;
+        persist();
+        renderWatchlistBar();
+        renderWatchlist();
+      } else if (dragKind === "symbol" && dragSym) {
+        const fromSym = dragSym;
+        const fromSec = dragFromSecId;
+        dragKind = dragSym = dragFromSecId = null;
+        reorderWatchlist(fromSym, null, true, fromSec, sec.id);
+      }
     };
-    li.ondragend = () => {
-      dragSym = null;
-      ul.querySelectorAll("li").forEach((el) => el.classList.remove("dragging", "drag-over-top", "drag-over-bottom"));
+    head.ondragend = () => {
+      dragKind = dragSym = dragFromSecId = dragSecId = null;
+      clearDragClasses();
     };
 
-    ul.appendChild(li);
+    secWrap.appendChild(head);
+
+    if (!sec.collapsed) {
+      if (!sec.symbols.length) {
+        const empty = document.createElement("div");
+        empty.className = "wl-sec-empty";
+        empty.textContent = "Drop symbols here";
+        empty.ondragover = (e) => {
+          if (dragKind === "symbol") e.preventDefault();
+        };
+        empty.ondrop = (e) => {
+          e.preventDefault();
+          if (dragKind === "symbol" && dragSym) {
+            const fromSym = dragSym;
+            const fromSec = dragFromSecId;
+            dragKind = dragSym = dragFromSecId = null;
+            reorderWatchlist(fromSym, null, true, fromSec, sec.id);
+          }
+        };
+        secWrap.appendChild(empty);
+      } else {
+        const ul = document.createElement("ul");
+        for (const sym of sec.symbols) {
+          const q = quotes[sym];
+          const li = document.createElement("li");
+          li.className = sym === state.symbol ? "active" : "";
+          li.draggable = true;
+          li.dataset.symbol = sym;
+          li.dataset.secId = sec.id;
+          const ok = q && !q.error;
+          const pct = (v) => (v > 0 ? "+" : "") + (Math.abs(v) < 0.005 ? 0 : v).toFixed(2) + "%";
+          const cls = (v) => (v >= 0 ? "up" : "down");
+          const hasExt = ok && q.extChangePct != null;
+          li.innerHTML = `
+            <span class="sym"><span class="logo"></span><span class="name"></span></span>
+            <span class="px">${ok ? fmt(q.price) : q?.error ? "n/a" : "..."}</span>
+            <span class="chg ${ok ? cls(q.changePct) : ""}">${ok ? pct(q.changePct) : ""}</span>
+            <span class="ext ${hasExt ? cls(q.extChangePct) : ""}" title="${hasExt ? "Ext price " + fmt(q.extPrice) : ""}">${hasExt ? pct(q.extChangePct) : ""}</span>
+            <span class="rm" title="Remove">x</span>`;
+          li.querySelector(".name").textContent = sym;
+          li.querySelector(".logo").replaceWith(logo(sym));
+          li.onclick = () => selectSymbol(sym);
+          li.querySelector(".rm").onclick = (e) => {
+            e.stopPropagation();
+            removeSymbol(sym, sec.id);
+          };
+
+          li.ondragstart = (e) => {
+            e.stopPropagation();
+            dragKind = "symbol";
+            dragSym = sym;
+            dragFromSecId = sec.id;
+            li.classList.add("dragging");
+            if (e.dataTransfer) {
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", sym);
+            }
+          };
+          li.ondragover = (e) => {
+            if (dragKind !== "symbol") return;
+            e.preventDefault();
+            if (!dragSym || (dragSym === sym && dragFromSecId === sec.id)) return;
+            if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+            const rect = li.getBoundingClientRect();
+            const after = e.clientY > rect.top + rect.height / 2;
+            li.classList.toggle("drag-over-bottom", after);
+            li.classList.toggle("drag-over-top", !after);
+          };
+          li.ondragleave = () => {
+            li.classList.remove("drag-over-top", "drag-over-bottom");
+          };
+          li.ondrop = (e) => {
+            if (dragKind !== "symbol") return;
+            e.preventDefault();
+            const fromSym = dragSym || e.dataTransfer?.getData("text/plain");
+            const fromSec = dragFromSecId || sec.id;
+            const rect = li.getBoundingClientRect();
+            const after = e.clientY > rect.top + rect.height / 2;
+            li.classList.remove("drag-over-top", "drag-over-bottom");
+            dragKind = dragSym = dragFromSecId = null;
+            reorderWatchlist(fromSym, sym, after, fromSec, sec.id);
+          };
+          li.ondragend = () => {
+            dragKind = dragSym = dragFromSecId = dragSecId = null;
+            clearDragClasses();
+          };
+
+          ul.appendChild(li);
+        }
+        secWrap.appendChild(ul);
+      }
+    }
+    container.appendChild(secWrap);
   }
   updateTitle();
 }
 
 function selectSymbol(sym) {
-  if (sym === state.symbol) return;
+  if (sym === state.symbol) {
+    setMobileView("chart");
+    return;
+  }
   state.symbol = sym;
   persist();
   renderWatchlist();
   loadChart();
   loadSymbolDetails();
+  setMobileView("chart");
 }
 
-function removeSymbol(sym) {
-  state.watchlist = state.watchlist.filter((s) => s !== sym);
-  if (state.symbol === sym && state.watchlist.length) {
-    state.symbol = state.watchlist[0];
+function removeSymbol(sym, secId = state.activeWatchlistId) {
+  const sec = state.watchlists.find((w) => w.id === secId);
+  if (sec) sec.symbols = sec.symbols.filter((s) => s !== sym);
+  const active = state.watchlists.find((w) => w.id === state.activeWatchlistId);
+  state.watchlist = active ? [...active.symbols] : state.watchlist.filter((s) => s !== sym);
+  const all = allWatchlistSymbols();
+  if (state.symbol === sym && all.length) {
+    state.symbol = all[0];
     loadChart();
     loadSymbolDetails();
   } else {
     subscribeLive();
   }
   persist();
+  renderWatchlistBar();
   renderWatchlist();
 }
 
-$("add-form").onsubmit = async (e) => {
-  e.preventDefault();
+const SYMBOL_ALIASES = {
+  VIX: "^VIX",
+  SPX: "^GSPC",
+  SP500: "^GSPC",
+  GSPC: "^GSPC",
+  NDX: "^NDX",
+  NDQ: "^NDX",
+  DJI: "^DJI",
+  DJA: "^DJI",
+  IXIC: "^IXIC",
+  COMP: "^IXIC",
+  RUT: "^RUT",
+  TNX: "^TNX",
+  US10Y: "^TNX",
+  IRX: "^IRX",
+  US02Y: "^IRX",
+  DXY: "DX-Y.NYB",
+  XAUUSD: "GC=F",
+  XAGUSD: "SI=F",
+  NI225: "^N225",
+  N225: "^N225",
+  DAX: "^GDAXI",
+  GDAXI: "^GDAXI",
+  UKX: "^FTSE",
+  FTSE: "^FTSE",
+  HSI: "^HSI",
+};
+
+let suggestItems = [];
+let suggestIndex = -1;
+let suggestTimer = null;
+let suggestToken = 0;
+
+function hideSuggestions() {
+  suggestItems = [];
+  suggestIndex = -1;
+  $("add-suggest").hidden = true;
+  $("add-suggest").innerHTML = "";
+}
+
+function renderSuggestions() {
+  const ul = $("add-suggest");
+  if (!suggestItems.length) return hideSuggestions();
+  ul.innerHTML = "";
+  suggestItems.forEach((item, i) => {
+    const li = document.createElement("li");
+    if (i === suggestIndex) li.className = "sel";
+    const meta = [item.exchange, item.type].filter(Boolean).join(" • ");
+    li.innerHTML = `
+      <div class="sug-left">
+        <span class="sug-sym">${esc(item.symbol)}</span>
+        <span class="sug-name">${esc(item.name)}</span>
+      </div>
+      <span class="sug-meta">${esc(meta)}</span>`;
+    li.onmousedown = (e) => {
+      e.preventDefault();
+      addSymbolByTicker(item.symbol);
+    };
+    ul.appendChild(li);
+  });
+  ul.hidden = false;
+}
+
+async function addSymbolByTicker(rawInput) {
   const input = $("add-input");
-  const sym = input.value.trim().toUpperCase();
+  const raw = String(rawInput || "").trim();
+  const up = raw.toUpperCase();
   $("add-error").textContent = "";
-  if (!sym) return;
+  hideSuggestions();
+  if (!raw) return;
+
+  let sym = SYMBOL_ALIASES[up] || up;
   if (state.watchlist.includes(sym)) {
     input.value = "";
     return selectSymbol(sym);
   }
-  const q = (await api.quotes([sym]))[sym];
+  let q = (await api.quotes([sym]))[sym];
+  if ((!q || q.error) && !sym.startsWith("^") && /^[A-Z0-9.-]+$/.test(sym)) {
+    const caret = "^" + sym;
+    if (state.watchlist.includes(caret)) {
+      input.value = "";
+      return selectSymbol(caret);
+    }
+    const q2 = (await api.quotes([caret]))[caret];
+    if (q2 && !q2.error) {
+      sym = caret;
+      q = q2;
+    }
+  }
+  // If user typed a company name (e.g. "Apple", "Nvidia"), resolve via search
   if (!q || q.error) {
-    $("add-error").textContent = `Could not find "${sym}"`;
+    const matches = await api.search(raw).catch(() => []);
+    if (matches.length) {
+      const top = matches[0].symbol;
+      if (state.watchlist.includes(top)) {
+        input.value = "";
+        return selectSymbol(top);
+      }
+      const q3 = (await api.quotes([top]))[top];
+      if (q3 && !q3.error) {
+        sym = top;
+        q = q3;
+      }
+    }
+  }
+  if (!q || q.error) {
+    $("add-error").textContent = `Could not find "${raw}"`;
     return;
   }
   quotes[sym] = q;
   state.watchlist.push(sym);
   input.value = "";
   persist();
+  renderWatchlistBar();
   selectSymbol(sym);
   renderWatchlist();
   subscribeLive();
+}
+
+$("add-input").addEventListener("input", () => {
+  const q = $("add-input").value.trim();
+  $("add-error").textContent = "";
+  clearTimeout(suggestTimer);
+  if (!q) return hideSuggestions();
+  suggestTimer = setTimeout(async () => {
+    const tok = ++suggestToken;
+    try {
+      const items = await api.search(q);
+      if (tok !== suggestToken) return;
+      suggestItems = items || [];
+      suggestIndex = suggestItems.length ? 0 : -1;
+      renderSuggestions();
+    } catch {
+      if (tok === suggestToken) hideSuggestions();
+    }
+  }, 180);
+});
+
+$("add-input").addEventListener("keydown", (e) => {
+  if ($("add-suggest").hidden || !suggestItems.length) return;
+  if (e.key === "ArrowDown") {
+    e.preventDefault();
+    suggestIndex = (suggestIndex + 1) % suggestItems.length;
+    renderSuggestions();
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    suggestIndex = (suggestIndex - 1 + suggestItems.length) % suggestItems.length;
+    renderSuggestions();
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    hideSuggestions();
+  }
+});
+
+$("add-input").addEventListener("blur", () => {
+  setTimeout(hideSuggestions, 120);
+});
+
+$("add-form").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!$("add-suggest").hidden && suggestIndex >= 0 && suggestItems[suggestIndex]) {
+    return addSymbolByTicker(suggestItems[suggestIndex].symbol);
+  }
+  return addSymbolByTicker($("add-input").value);
 };
 
 async function refreshQuotes(symbols) {
   if (!symbols.length) return;
   try {
-    quotes = { ...quotes, ...(await api.quotes(symbols)) };
+    const incoming = await api.quotes(symbols);
+    quotes = { ...quotes, ...incoming };
+    for (const [sym, q] of Object.entries(incoming)) {
+      if (q && !q.error) checkAlerts(sym, q.price);
+    }
     renderWatchlist();
     renderPrevClose();
     renderSymbolDetails();
@@ -1031,6 +1363,8 @@ async function refreshQuotes(symbols) {
 }
 
 function persist() {
+  const active = state.watchlists.find((w) => w.id === state.activeWatchlistId);
+  if (active) active.symbols = [...state.watchlist];
   api.saveState(state);
 }
 
@@ -1171,6 +1505,160 @@ function rangeBarHtml(label, low, high, price, openRef, dir) {
     </div>`;
 }
 
+function performanceHtml(perf) {
+  if (!perf) return "";
+  const keys = ["1W", "1M", "3M", "6M", "YTD", "1Y"];
+  const tiles = keys
+    .map((k) => {
+      const v = perf[k];
+      if (v == null || Number.isNaN(v)) return "";
+      const cls = v >= 0 ? "up" : "down";
+      const sign = v > 0 ? "+" : "";
+      return `<div class="sd-perf-tile ${cls}"><div class="sd-perf-val">${sign}${v.toFixed(2)}%</div><div class="sd-perf-lbl">${k}</div></div>`;
+    })
+    .filter(Boolean);
+  if (!tiles.length) return "";
+  return `<div class="sd-subhead">Performance</div><div class="sd-perf-grid">${tiles.join("")}</div>`;
+}
+
+function incomeStatementHtml(rows, currency = "USD") {
+  if (!Array.isArray(rows) || !rows.length) return "";
+  const latest = rows[rows.length - 1];
+  const W = 290;
+  const H = 128;
+  const padL = 6;
+  const padR = 44;
+  const padT = 10;
+  const padB = 22;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const maxVal = Math.max(...rows.map((r) => Math.max(r.revenue || 0, Math.abs(r.netIncome || 0))), 1);
+  const niceMax = maxVal * 1.1;
+  const margins = rows.map((r) => r.marginPct || 0);
+  const minM = Math.min(...margins, 0);
+  const maxM = Math.max(...margins, 10);
+  const mSpan = maxM - minM || 1;
+
+  const yVal = (v) => padT + plotH - (Math.max(0, v) / niceMax) * plotH;
+  const yMar = (m) => padT + plotH - ((m - minM) / mSpan) * plotH * 0.85 - plotH * 0.05;
+
+  let grid = "";
+  for (let i = 0; i <= 4; i++) {
+    const val = (niceMax * i) / 4;
+    const y = yVal(val);
+    grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#2a2e39" stroke-width="1"/>`;
+    grid += `<text x="${W - padR + 4}" y="${(y + 3).toFixed(1)}" fill="#787b86" font-size="9">${fmtCompact(val)}</text>`;
+  }
+
+  const slotW = plotW / rows.length;
+  const barW = Math.min(12, slotW * 0.28);
+  let bars = "";
+  const linePts = [];
+  rows.forEach((r, i) => {
+    const cx = padL + slotW * (i + 0.5);
+    const revY = yVal(r.revenue);
+    const niY = yVal(Math.max(0, r.netIncome));
+    const baseY = padT + plotH;
+    bars += `<rect x="${(cx - barW - 1.5).toFixed(1)}" y="${revY.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, baseY - revY).toFixed(1)}" rx="2" fill="#2962ff"/>`;
+    bars += `<rect x="${(cx + 1.5).toFixed(1)}" y="${niY.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, baseY - niY).toFixed(1)}" rx="2" fill="#26c6da"/>`;
+    bars += `<text x="${cx.toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="#9598a1" font-size="10">${esc(r.year)}</text>`;
+    linePts.push([cx, yMar(r.marginPct)]);
+  });
+
+  const poly = linePts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const dots = linePts
+    .map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6" fill="#131722" stroke="#ff9800" stroke-width="1.6"/>`)
+    .join("");
+
+  return `
+    <div class="sd-subhead">Income statement (${esc(latest.year)})</div>
+    <div class="sd-inc-tip">
+      <div class="sd-inc-tip-row"><span><span class="sd-legend-dot" style="background:#2962ff"></span> Revenue</span><b>${fmtCompact(latest.revenue)} ${esc(currency)}</b></div>
+      <div class="sd-inc-tip-row"><span><span class="sd-legend-dot" style="background:#26c6da"></span> Net income</span><b>${fmtCompact(latest.netIncome)} ${esc(currency)}</b></div>
+      <div class="sd-inc-tip-row"><span><span class="sd-legend-dot" style="background:#ff9800"></span> Net margin</span><b>${latest.marginPct.toFixed(2)}%</b></div>
+    </div>
+    <div class="sd-svg-box">
+      <svg viewBox="0 0 ${W} ${H}">
+        ${grid}
+        ${bars}
+        <polyline fill="none" stroke="#ff9800" stroke-width="1.6" points="${poly}"/>
+        ${dots}
+      </svg>
+    </div>
+    <div class="sd-legend-row">
+      <span><i class="sd-legend-dot" style="background:#2962ff"></i>Revenue</span>
+      <span><i class="sd-legend-dot" style="background:#26c6da"></i>Net income</span>
+      <span><i class="sd-legend-dot" style="background:#ff9800"></i>Net margin %</span>
+    </div>`;
+}
+
+function seasonalsHtml(seasonals) {
+  if (!Array.isArray(seasonals) || !seasonals.length) return "";
+  const W = 290;
+  const H = 124;
+  const padL = 6;
+  const padR = 6;
+  const padT = 10;
+  const padB = 20;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  let minP = 0;
+  let maxP = 0;
+  for (const s of seasonals) {
+    for (const pt of s.points) {
+      if (pt.pct < minP) minP = pt.pct;
+      if (pt.pct > maxP) maxP = pt.pct;
+    }
+  }
+  const span = maxP - minP || 1;
+  const xDay = (d) => padL + (Math.min(365, Math.max(0, d)) / 365) * plotW;
+  const yPct = (p) => padT + plotH - ((p - minP) / span) * plotH;
+
+  const colors = ["#2962ff", "#26a69a", "#ff9800"];
+  const vLines = [
+    [0, "Jan"],
+    [120, "May"],
+    [243, "Sep"],
+  ];
+  let grid = `<line x1="${padL}" y1="${yPct(0).toFixed(1)}" x2="${W - padR}" y2="${yPct(0).toFixed(1)}" stroke="#5d606b" stroke-width="1"/>`;
+  for (const [d, lbl] of vLines) {
+    const x = xDay(d);
+    grid += `<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${padT + plotH}" stroke="#2a2e39" stroke-dasharray="3,3"/>`;
+    grid += `<text x="${(x + 2).toFixed(1)}" y="${H - 4}" fill="#9598a1" font-size="10">${lbl}</text>`;
+  }
+
+  let paths = "";
+  let legend = "";
+  // Draw oldest first so current year (index 0, thick blue) is on top
+  for (let idx = seasonals.length - 1; idx >= 0; idx--) {
+    const s = seasonals[idx];
+    const col = colors[idx] || "#787b86";
+    const sw = idx === 0 ? 2.2 : 1.3;
+    const pts = s.points.map((p) => `${xDay(p.d).toFixed(1)},${yPct(p.pct).toFixed(1)}`).join(" ");
+    paths += `<polyline fill="none" stroke="${col}" stroke-width="${sw}" points="${pts}"/>`;
+    if (idx === 0 && s.points.length) {
+      const last = s.points[s.points.length - 1];
+      paths += `<circle cx="${xDay(last.d).toFixed(1)}" cy="${yPct(last.pct).toFixed(1)}" r="3.5" fill="${col}"/>`;
+    }
+  }
+  seasonals.forEach((s, idx) => {
+    const col = colors[idx] || "#787b86";
+    legend += `<span><i class="sd-legend-dot" style="background:${col}"></i>${s.year}</span>`;
+  });
+
+  return `
+    <div class="sd-subhead">Seasonals</div>
+    <div class="sd-svg-box">
+      <svg viewBox="0 0 ${W} ${H}">
+        ${grid}
+        ${paths}
+      </svg>
+    </div>
+    <div class="sd-legend-row">${legend}</div>`;
+}
+
 function renderSymbolDetails() {
   const panel = $("sym-details");
   panel.classList.toggle("collapsed", !!state.detailsCollapsed);
@@ -1243,7 +1731,10 @@ function renderSymbolDetails() {
     updHtml +
     volHtml +
     rangeBarHtml("Day's range", dayLow, dayHigh, price, d?.dayOpen, dir) +
-    rangeBarHtml("52wk range", wLow, wHigh, price, price, dir);
+    rangeBarHtml("52wk range", wLow, wHigh, price, price, dir) +
+    performanceHtml(d?.performance) +
+    incomeStatementHtml(d?.incomeStatement, d?.currency) +
+    seasonalsHtml(d?.seasonals);
 }
 
 async function loadSymbolDetails() {
@@ -1269,24 +1760,404 @@ $("sd-toggle").onclick = () => {
   renderSymbolDetails();
 };
 
+// ---------- multiple watchlists (TradingView-style) ----------
+let wlFormMode = null; // "add" | "rename"
+
+function renderWatchlistBar() {
+  const sel = $("wl-select");
+  sel.innerHTML = "";
+  for (const w of state.watchlists) {
+    const o = document.createElement("option");
+    o.value = w.id;
+    o.textContent = w.name;
+    o.selected = w.id === state.activeWatchlistId;
+    sel.appendChild(o);
+  }
+  $("wl-del").disabled = state.watchlists.length <= 1;
+}
+
+function switchWatchlist(id) {
+  const target = state.watchlists.find((w) => w.id === id);
+  if (!target) return;
+  const prevActive = state.watchlists.find((w) => w.id === state.activeWatchlistId);
+  if (prevActive) prevActive.symbols = [...state.watchlist];
+  state.activeWatchlistId = target.id;
+  state.watchlist = [...target.symbols];
+  const symChanged = state.watchlist.length > 0 && !state.watchlist.includes(state.symbol);
+  if (symChanged) state.symbol = state.watchlist[0];
+  persist();
+  renderWatchlistBar();
+  renderWatchlist();
+  if (symChanged) {
+    loadChart();
+    loadSymbolDetails();
+  } else {
+    subscribeLive();
+  }
+  refreshQuotes(state.watchlist);
+}
+
+$("wl-select").onchange = (e) => switchWatchlist(e.target.value);
+
+function openWlForm(mode) {
+  wlFormMode = mode;
+  const active = state.watchlists.find((w) => w.id === state.activeWatchlistId);
+  $("wl-name-input").value = mode === "rename" && active ? active.name : "";
+  $("wl-name-input").placeholder = mode === "rename" ? "Rename watchlist" : "New watchlist name";
+  $("wl-form").hidden = false;
+  $("wl-name-input").focus();
+}
+
+$("wl-add").onclick = () => openWlForm("add");
+$("wl-rename").onclick = () => openWlForm("rename");
+$("wl-form-cancel").onclick = () => {
+  $("wl-form").hidden = true;
+  wlFormMode = null;
+};
+
+$("wl-form").onsubmit = (e) => {
+  e.preventDefault();
+  const name = $("wl-name-input").value.trim();
+  if (!name) return;
+  if (wlFormMode === "add") {
+    const id = "wl-" + Date.now();
+    state.watchlists.push({ id, name, symbols: [], collapsed: false });
+    $("wl-form").hidden = true;
+    wlFormMode = null;
+    switchWatchlist(id);
+  } else if (wlFormMode === "rename") {
+    const active = state.watchlists.find((w) => w.id === state.activeWatchlistId);
+    if (active) active.name = name;
+    $("wl-form").hidden = true;
+    wlFormMode = null;
+    persist();
+    renderWatchlistBar();
+  }
+};
+
+$("wl-del").onclick = () => {
+  if (state.watchlists.length <= 1) return;
+  state.watchlists = state.watchlists.filter((w) => w.id !== state.activeWatchlistId);
+  switchWatchlist(state.watchlists[0].id);
+};
+
+// ---------- price alerts & notifications ----------
+function playAlertChime() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.setValueAtTime(1174, ctx.currentTime + 0.12);
+    gain.gain.setValueAtTime(0.12, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.36);
+  } catch {
+    /* audio blocked before user gesture */
+  }
+}
+
+function showToast(title, body) {
+  const box = $("toast-box");
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.innerHTML = `<b>${esc(title)}</b><div>${esc(body)}</div>`;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 6000);
+}
+
+function renderAlertsBadge() {
+  const activeCount = (state.alerts || []).filter((a) => a.active).length;
+  const badge = $("alerts-badge");
+  badge.textContent = String(activeCount);
+  badge.hidden = activeCount === 0;
+}
+
+const EYE_OPEN_SVG = `<svg class="tb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+const EYE_OFF_SVG = `<svg class="tb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
+
+function renderAlertsEyeBtn() {
+  const btn = $("alerts-eye-btn");
+  if (!btn) return;
+  const on = !!state.showAlertLines;
+  btn.innerHTML = on ? EYE_OPEN_SVG : EYE_OFF_SVG;
+  btn.classList.toggle("on", on);
+  btn.title = on ? "Hide alert lines on chart" : "Show alert lines on chart";
+}
+
+function renderAlertLines() {
+  if (!series) return;
+  for (const l of alertLines) {
+    try { series.removePriceLine(l); } catch {}
+  }
+  alertLines = [];
+  if (!state.showAlertLines) return;
+  for (const a of state.alerts || []) {
+    if ((a.kind || "price") !== "price" || !a.active || a.symbol !== state.symbol || a.hiddenOnChart) continue;
+    alertLines.push(
+      series.createPriceLine({
+        price: a.price,
+        color: "#ff9800",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: `Alert ${a.condition === "above" ? "≥" : "≤"}`,
+      })
+    );
+  }
+}
+
+function alertTitleText(a) {
+  if (a.kind === "macd_cross") {
+    const dir = a.direction === "bullish" ? "Bullish ↑" : a.direction === "bearish" ? "Bearish ↓" : "Cross";
+    return `${a.symbol} MACD ${dir}`;
+  }
+  if (a.kind === "ma_cross") {
+    const dir = a.direction === "bullish" ? "↑" : a.direction === "bearish" ? "↓" : "×";
+    return `${a.symbol} ${(a.maType || "sma").toUpperCase()} ${a.fastLen}/${a.slowLen} ${dir}`;
+  }
+  const cond = a.condition === "above" ? "≥" : "≤";
+  return `${a.symbol} ${cond} ${fmt(a.price)}`;
+}
+
+function renderAlertsList() {
+  renderAlertsEyeBtn();
+  const ul = $("alerts-list");
+  ul.innerHTML = "";
+  const list = state.alerts || [];
+  if (!list.length) {
+    ul.innerHTML = `<li class="empty">No alerts yet. Add one above.</li>`;
+    return;
+  }
+  for (const a of list) {
+    const li = document.createElement("li");
+    li.className = `alert-item ${a.active ? "" : "triggered"}`;
+    const status = a.active ? "Active" : `Triggered ${new Date(a.triggeredAt).toLocaleTimeString()}`;
+    const isPrice = (a.kind || "price") === "price";
+    const visible = !!state.showAlertLines && !a.hiddenOnChart;
+    li.innerHTML = `
+      <div class="alert-meta">
+        <span class="alert-title">${esc(alertTitleText(a))}</span>
+        <span class="alert-sub">${esc(a.note ? a.note + " • " : "")}${status}</span>
+      </div>
+      <div class="alert-btns">
+        ${isPrice && a.active ? `<button class="eye ${visible ? "on" : ""}" title="${visible ? "Hide line on chart" : "Show line on chart"}">${visible ? EYE_OPEN_SVG : EYE_OFF_SVG}</button>` : ""}
+        ${a.active ? "" : '<button class="rearm" title="Re-enable">&#8635;</button>'}
+        <button class="del" title="Delete">&times;</button>
+      </div>`;
+    const eye = li.querySelector(".eye");
+    if (eye) {
+      eye.onclick = () => {
+        if (!state.showAlertLines) {
+          state.showAlertLines = true;
+          a.hiddenOnChart = false;
+        } else {
+          a.hiddenOnChart = !a.hiddenOnChart;
+        }
+        persist();
+        renderAlertsList();
+        renderAlertLines();
+      };
+    }
+    const rearm = li.querySelector(".rearm");
+    if (rearm) {
+      rearm.onclick = () => {
+        a.active = true;
+        a.triggeredAt = null;
+        a.lastTriggeredBarTime = null;
+        persist();
+        renderAlertsBadge();
+        renderAlertsList();
+        renderAlertLines();
+      };
+    }
+    li.querySelector(".del").onclick = () => {
+      state.alerts = state.alerts.filter((x) => x.id !== a.id);
+      persist();
+      renderAlertsBadge();
+      renderAlertsList();
+      renderAlertLines();
+    };
+    ul.appendChild(li);
+  }
+}
+
+function fireAlertNotifications(triggered, priceInfo) {
+  playAlertChime();
+  for (const a of triggered) {
+    const title = alertTitleText(a);
+    const dirNote = a.triggeredDir ? ` (${a.triggeredDir})` : "";
+    const body = `${a.note ? a.note + " — " : ""}${priceInfo}${dirNote}`;
+    showToast(title, body);
+    api.notify?.({ title: `Candle Watch: ${title}`, body });
+  }
+}
+
+function checkAlerts(symbol, price) {
+  if (!state.alerts?.length) return;
+  const { triggered, nextAlerts } = evaluateAlerts(state.alerts, symbol, price);
+  if (!triggered.length) return;
+  state.alerts = nextAlerts;
+  persist();
+  renderAlertsBadge();
+  renderAlertLines();
+  if (!$("alerts-modal").hidden) renderAlertsList();
+  fireAlertNotifications(triggered, `Price: ${fmt(price)}`);
+}
+
+function checkIndicatorAlerts() {
+  if (!state.alerts?.length || !lastBars.length) return;
+  const { triggered, nextAlerts } = evaluateIndicatorAlerts(
+    state.alerts,
+    state.symbol,
+    lastBars,
+    { macd, maByType },
+    state.indicators.macd
+  );
+  if (!triggered.length) return;
+  state.alerts = nextAlerts;
+  persist();
+  renderAlertsBadge();
+  if (!$("alerts-modal").hidden) renderAlertsList();
+  const lastClose = lastBars[lastBars.length - 1]?.close;
+  fireAlertNotifications(triggered, `${state.timeframe} bar @ ${fmt(lastClose)}`);
+}
+
+function syncAlertFormFields() {
+  const kind = $("alert-kind").value;
+  $("alert-price-fields").hidden = kind !== "price";
+  $("alert-price").required = kind === "price";
+  $("alert-cross-fields").hidden = kind === "price";
+  $("alert-ma-fields").hidden = kind !== "ma_cross";
+}
+
+$("alert-kind").onchange = syncAlertFormFields;
+
+$("alerts-btn").onclick = () => {
+  $("alert-sym").value = state.symbol || "";
+  const cur = lastBars[lastBars.length - 1]?.close ?? quotes[state.symbol]?.price;
+  $("alert-price").value = cur != null ? Number(cur.toFixed(4)) : "";
+  $("alert-note").value = "";
+  syncAlertFormFields();
+  $("alerts-modal").hidden = false;
+  renderAlertsList();
+};
+$("alerts-eye-btn").onclick = () => {
+  state.showAlertLines = !state.showAlertLines;
+  persist();
+  renderAlertsList();
+  renderAlertLines();
+};
+$("alerts-close").onclick = () => ($("alerts-modal").hidden = true);
+$("alerts-modal").onclick = (e) => {
+  if (e.target === $("alerts-modal")) $("alerts-modal").hidden = true;
+};
+$("alert-form").onsubmit = (e) => {
+  e.preventDefault();
+  const sym = $("alert-sym").value.trim().toUpperCase();
+  const kind = $("alert-kind").value;
+  const note = $("alert-note").value.trim();
+  if (!sym) return;
+
+  let item = { id: "al-" + Date.now(), kind, symbol: sym, note, active: true, triggeredAt: null };
+  if (kind === "price") {
+    const price = Number($("alert-price").value);
+    if (Number.isNaN(price) || price <= 0) return;
+    item.condition = $("alert-cond").value;
+    item.price = price;
+  } else if (kind === "macd_cross") {
+    item.direction = $("alert-dir").value;
+  } else if (kind === "ma_cross") {
+    item.direction = $("alert-dir").value;
+    item.maType = $("alert-ma-type").value;
+    item.fastLen = Math.max(1, Math.round(Number($("alert-ma-fast").value) || 20));
+    item.slowLen = Math.max(2, Math.round(Number($("alert-ma-slow").value) || 50));
+  }
+
+  if (typeof Notification !== "undefined" && Notification.permission === "default") {
+    Notification.requestPermission().catch(() => {});
+  }
+  state.alerts = [item, ...(state.alerts || [])];
+  $("alert-note").value = "";
+  persist();
+  renderAlertsBadge();
+  renderAlertsList();
+  renderAlertLines();
+};
+
+// ---------- mobile web access & responsive nav ----------
+function setMobileView(view) {
+  document.body.classList.toggle("mobile-watchlist", view === "watchlist");
+  document.querySelectorAll("#mobile-nav button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.view === view);
+  });
+}
+
+document.querySelectorAll("#mobile-nav button").forEach((b) => {
+  b.onclick = () => setMobileView(b.dataset.view);
+});
+
+$("mobile-btn").onclick = async () => {
+  $("mobile-modal").hidden = false;
+  const box = $("mobile-urls");
+  box.innerHTML = "Loading...";
+  try {
+    const info = await api.serverInfo();
+    box.innerHTML = "";
+    for (const u of info.urls || []) {
+      const row = document.createElement("div");
+      row.className = "mobile-url-row";
+      row.innerHTML = `<span>${esc(u)}</span><button type="button">Copy</button>`;
+      row.querySelector("button").onclick = (e) => {
+        navigator.clipboard?.writeText(u);
+        e.target.textContent = "Copied!";
+        setTimeout(() => (e.target.textContent = "Copy"), 1500);
+      };
+      box.appendChild(row);
+    }
+  } catch {
+    box.innerHTML = "Web server is not running.";
+  }
+};
+$("mobile-close").onclick = () => ($("mobile-modal").hidden = true);
+$("mobile-modal").onclick = (e) => {
+  if (e.target === $("mobile-modal")) $("mobile-modal").hidden = true;
+};
+
 // ---------- boot ----------
 (async () => {
   const loaded = await api.loadState();
+  const wlNorm = normalizeWatchlists(loaded);
   state = {
     ...state,
     ...loaded,
+    ...wlNorm,
+    alerts: Array.isArray(loaded.alerts) ? loaded.alerts : [],
     studies: { ...state.studies, ...(loaded.studies || {}) },
     indicators: mergeIndicators(loaded.indicators),
   };
+  if (api.isWeb) {
+    $("mobile-btn").hidden = true;
+    $("tv-connect").hidden = true;
+    $("tv-file").hidden = true;
+  }
   renderToolbar();
   renderStudyButtons();
   renderTypeButtons();
+  renderWatchlistBar();
   renderWatchlist();
+  renderAlertsBadge();
   loadChart();
   loadSymbolDetails();
-  refreshQuotes(state.watchlist);
+  refreshQuotes(allWatchlistSymbols());
 
-  const stocks = () => state.watchlist.filter((s) => !isCrypto(s));
+  const stocks = () => allWatchlistSymbols().filter((s) => !isCrypto(s));
   setInterval(poller(pollChart, () => !stocksTrading([state.symbol])), STOCK_POLL_MS);
   setInterval(poller(() => refreshQuotes(stocks()), () => !stocksTrading(stocks())), STOCK_QUOTE_POLL_MS);
 

@@ -183,32 +183,126 @@ function marketStatusFromPeriods(cp, nowSec = Math.floor(Date.now() / 1000)) {
   return "Market closed";
 }
 
+function computePerformance(dailyBars, currentPrice) {
+  if (!dailyBars.length || currentPrice == null) return {};
+  const last = dailyBars[dailyBars.length - 1];
+  const lastSec = last.time;
+  const pctFrom = (refPrice) => (refPrice ? ((currentPrice - refPrice) / refPrice) * 100 : null);
+
+  const findAtOrBefore = (targetSec) => {
+    for (let i = dailyBars.length - 1; i >= 0; i--) {
+      if (dailyBars[i].time <= targetSec) return dailyBars[i].close;
+    }
+    return null;
+  };
+
+  const day = 86400;
+  const yearStart = Date.UTC(new Date(lastSec * 1000).getUTCFullYear(), 0, 1) / 1000;
+  const ytdBar = dailyBars.find((b) => b.time >= yearStart);
+  const ytdRef = findAtOrBefore(yearStart - 1) ?? ytdBar?.open ?? ytdBar?.close ?? null;
+
+  return {
+    "1W": pctFrom(findAtOrBefore(lastSec - 7 * day)),
+    "1M": pctFrom(findAtOrBefore(lastSec - 30 * day)),
+    "3M": pctFrom(findAtOrBefore(lastSec - 91 * day)),
+    "6M": pctFrom(findAtOrBefore(lastSec - 182 * day)),
+    "YTD": pctFrom(ytdRef),
+    "1Y": pctFrom(findAtOrBefore(lastSec - 365 * day)),
+  };
+}
+
+function computeSeasonals(dailyBars) {
+  if (!dailyBars.length) return [];
+  const byYear = new Map();
+  for (const b of dailyBars) {
+    const d = new Date(b.time * 1000);
+    const y = d.getUTCFullYear();
+    const startOfYear = Date.UTC(y, 0, 1);
+    const dayOfYear = Math.floor((b.time * 1000 - startOfYear) / 86400000);
+    if (!byYear.has(y)) byYear.set(y, []);
+    byYear.get(y).push({ dayOfYear, close: b.close });
+  }
+  const years = [...byYear.keys()].sort((a, b) => b - a).slice(0, 3);
+  return years
+    .map((year) => {
+      const pts = byYear.get(year);
+      if (!pts || pts.length < 2) return null;
+      const base = pts[0].close;
+      if (!base) return null;
+      return {
+        year,
+        points: pts.map((p) => ({ d: p.dayOfYear, pct: ((p.close - base) / base) * 100 })),
+      };
+    })
+    .filter(Boolean);
+}
+
+async function fetchIncomeStatement(symbol) {
+  try {
+    const nowSec = Math.floor(Date.now() / 1000) + 86400;
+    const fiveYearsAgo = nowSec - 6 * 365 * 86400;
+    const url = `https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/${encodeURIComponent(
+      symbol
+    )}?type=annualTotalRevenue,annualNetIncome&period1=${fiveYearsAgo}&period2=${nowSec}`;
+    const data = await getJson(url);
+    const results = data.timeseries?.result || [];
+    const byYear = new Map();
+    for (const item of results) {
+      const key = item.meta?.type?.[0];
+      if (key !== "annualTotalRevenue" && key !== "annualNetIncome") continue;
+      for (const entry of item[key] || []) {
+        const y = String(entry.asOfDate || "").slice(0, 4);
+        const val = entry.reportedValue?.raw;
+        if (!y || val == null) continue;
+        if (!byYear.has(y)) byYear.set(y, { year: `'${y.slice(2)}`, fullYear: y, revenue: null, netIncome: null });
+        if (key === "annualTotalRevenue") byYear.get(y).revenue = val;
+        if (key === "annualNetIncome") byYear.get(y).netIncome = val;
+      }
+    }
+    return [...byYear.values()]
+      .filter((r) => r.revenue != null && r.netIncome != null)
+      .sort((a, b) => a.fullYear.localeCompare(b.fullYear))
+      .slice(-5)
+      .map((r) => ({
+        year: r.year,
+        revenue: r.revenue,
+        netIncome: r.netIncome,
+        marginPct: r.revenue ? (r.netIncome / r.revenue) * 100 : 0,
+      }));
+  } catch {
+    return [];
+  }
+}
+
 async function symbolDetails(symbol) {
   if (isCrypto(symbol)) {
     const [t, klines] = await Promise.all([
       getJson(`${BINANCE}/ticker/24hr?symbol=${symbol}`),
-      getJson(`${BINANCE}/klines?symbol=${symbol}&interval=1d&limit=365`),
+      getJson(`${BINANCE}/klines?symbol=${symbol}&interval=1d&limit=1000`),
     ]);
     const m = symbol.match(/^(.+?)(USDT|USDC|BUSD)$/);
     const quoteCur = m ? m[2] : "USD";
     const baseName = m ? `${m[1]} / ${quoteCur}` : symbol;
-    const vols30 = klines.slice(-30).map((k) => +k[5]).filter((v) => v > 0);
+    const last365 = klines.slice(-365);
+    const vols30 = last365.slice(-30).map((k) => +k[5]).filter((v) => v > 0);
     const avgVolume30d = vols30.length ? vols30.reduce((a, b) => a + b, 0) / vols30.length : null;
     let week52Low = Infinity;
     let week52High = -Infinity;
-    for (const k of klines) {
+    for (const k of last365) {
       const lo = +k[3];
       const hi = +k[2];
       if (lo < week52Low) week52Low = lo;
       if (hi > week52High) week52High = hi;
     }
+    const dailyBars = klines.map((k) => ({ time: Math.floor(k[0] / 1000), open: +k[1], close: +k[4] }));
+    const price = +t.lastPrice;
     return {
       symbol,
       name: baseName,
       exchange: "BINANCE",
       instrumentType: "Crypto",
       currency: quoteCur,
-      price: +t.lastPrice,
+      price,
       change: +t.priceChange,
       changePct: +t.priceChangePercent,
       marketStatus: "24/7 Live",
@@ -220,10 +314,16 @@ async function symbolDetails(symbol) {
       dayOpen: +t.openPrice,
       week52Low: Number.isFinite(week52Low) ? week52Low : null,
       week52High: Number.isFinite(week52High) ? week52High : null,
+      performance: computePerformance(dailyBars, price),
+      seasonals: computeSeasonals(dailyBars),
+      incomeStatement: [],
     };
   }
 
-  const data = await getJson(`${YAHOO}/${encodeURIComponent(symbol)}?interval=1d&range=2mo`);
+  const [data, incomeStatement] = await Promise.all([
+    getJson(`${YAHOO}/${encodeURIComponent(symbol)}?interval=1d&range=3y`),
+    fetchIncomeStatement(symbol),
+  ]);
   const r = data.chart?.result?.[0];
   if (!r) throw new Error(data.chart?.error?.description || `No data for ${symbol}`);
   const m = r.meta;
@@ -234,6 +334,11 @@ async function symbolDetails(symbol) {
   const avgVolume30d = last30.length ? last30.reduce((a, b) => a + b, 0) / last30.length : null;
   const opens = (q.open || []).filter((v) => v != null);
   const dayOpen = opens.length ? opens[opens.length - 1] : prev;
+
+  const dailyBars = [];
+  (r.timestamp || []).forEach((t, i) => {
+    if (q.close?.[i] != null) dailyBars.push({ time: t, open: q.open?.[i] ?? q.close[i], close: q.close[i] });
+  });
 
   return {
     symbol,
@@ -253,7 +358,56 @@ async function symbolDetails(symbol) {
     dayOpen,
     week52Low: m.fiftyTwoWeekLow ?? null,
     week52High: m.fiftyTwoWeekHigh ?? null,
+    performance: computePerformance(dailyBars, price),
+    seasonals: computeSeasonals(dailyBars),
+    incomeStatement,
   };
 }
 
-module.exports = { candles, quotes, symbolDetails, isTrading };
+const CRYPTO_SEARCH = [
+  { symbol: "BTCUSDT", name: "Bitcoin / USDT", exchange: "BINANCE", type: "CRYPTO", keys: ["BTC", "BITCOIN"] },
+  { symbol: "ETHUSDT", name: "Ethereum / USDT", exchange: "BINANCE", type: "CRYPTO", keys: ["ETH", "ETHEREUM"] },
+  { symbol: "SOLUSDT", name: "Solana / USDT", exchange: "BINANCE", type: "CRYPTO", keys: ["SOL", "SOLANA"] },
+  { symbol: "BNBUSDT", name: "BNB / USDT", exchange: "BINANCE", type: "CRYPTO", keys: ["BNB", "BINANCE"] },
+  { symbol: "XRPUSDT", name: "XRP / USDT", exchange: "BINANCE", type: "CRYPTO", keys: ["XRP", "RIPPLE"] },
+  { symbol: "DOGEUSDT", name: "Dogecoin / USDT", exchange: "BINANCE", type: "CRYPTO", keys: ["DOGE", "DOGECOIN"] },
+  { symbol: "ADAUSDT", name: "Cardano / USDT", exchange: "BINANCE", type: "CRYPTO", keys: ["ADA", "CARDANO"] },
+  { symbol: "AVAXUSDT", name: "Avalanche / USDT", exchange: "BINANCE", type: "CRYPTO", keys: ["AVAX", "AVALANCHE"] },
+  { symbol: "LINKUSDT", name: "Chainlink / USDT", exchange: "BINANCE", type: "CRYPTO", keys: ["LINK", "CHAINLINK"] },
+];
+
+async function searchSymbols(query) {
+  const q = String(query || "").trim();
+  if (!q) return [];
+  const up = q.toUpperCase();
+  const out = [];
+  const seen = new Set();
+
+  for (const c of CRYPTO_SEARCH) {
+    if (c.symbol.startsWith(up) || c.keys.some((k) => k.startsWith(up) || up.includes(k))) {
+      out.push({ symbol: c.symbol, name: c.name, exchange: c.exchange, type: c.type });
+      seen.add(c.symbol);
+    }
+  }
+
+  try {
+    const url = `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=8&newsCount=0`;
+    const data = await getJson(url);
+    for (const item of data.quotes || []) {
+      if (!item.symbol || seen.has(item.symbol)) continue;
+      if (item.quoteType === "OPTION") continue;
+      seen.add(item.symbol);
+      out.push({
+        symbol: item.symbol,
+        name: item.shortname || item.longname || item.symbol,
+        exchange: item.exchDisp || item.exchange || "",
+        type: item.quoteType || "",
+      });
+    }
+  } catch {
+    /* return crypto matches if Yahoo search fails */
+  }
+  return out.slice(0, 8);
+}
+
+module.exports = { candles, quotes, symbolDetails, searchSymbols, isTrading };

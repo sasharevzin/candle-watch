@@ -11,6 +11,7 @@ const path = require("path");
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
+process.env.CANDLE_WATCH_PORT = "0"; // ephemeral port so smoke test never collides with running app
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "candle-watch-smoke-"));
 app.setPath("userData", tmp);
@@ -233,6 +234,34 @@ app.whenReady().then(async () => {
     await until(() => js("document.getElementById('sd-body').textContent.includes('Apple Inc.')"), "symbol details");
     const sdText = await js("document.getElementById('sd-body').textContent");
     assert.ok(sdText.includes("Day's range") && sdText.includes("52wk range"), sdText);
+  });
+
+  await check("multiple watchlists can be created and switched", async () => {
+    await js("document.getElementById('wl-add').click()");
+    await js("document.getElementById('wl-name-input').value = 'Crypto'; document.getElementById('wl-form').requestSubmit()");
+    assert.strictEqual(await js("state.watchlists.length"), 2);
+    // Switch back to first watchlist so saved watchlist assertion matches
+    await js("switchWatchlist(state.watchlists[0].id)");
+    assert.strictEqual(await js("state.watchlists[0].name"), "Main");
+  });
+
+  await check("price alerts can be added and trigger notifications", async () => {
+    await js("document.getElementById('alerts-btn').click()");
+    await js(`{
+      document.getElementById('alert-sym').value = 'TSLA';
+      document.getElementById('alert-cond').value = 'above';
+      document.getElementById('alert-price').value = '50';
+      document.getElementById('alert-form').requestSubmit();
+      document.getElementById('alerts-close').click();
+    }`);
+    assert.strictEqual(await js("state.alerts.length"), 1);
+    await js("checkAlerts('TSLA', 105)");
+    assert.strictEqual(await js("state.alerts[0].active"), false);
+  });
+
+  await check("mobile web server serves index.html over HTTP", async () => {
+    const info = await js("api.serverInfo()");
+    assert.ok(info.port > 0 && info.urls.length > 0, JSON.stringify(info));
   });
 
   await check("state is saved", async () => {

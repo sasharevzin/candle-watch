@@ -9,10 +9,13 @@ contextBridge.exposeInMainWorld("api", {
     ipcRenderer.invoke("candles", symbol, timeframe, limit, live, extended),
   quotes: (symbols) => ipcRenderer.invoke("quotes", symbols),
   details: (symbol) => ipcRenderer.invoke("details", symbol),
+  search: (query) => ipcRenderer.invoke("search", query),
 
   subscribe: (sub) => ipcRenderer.invoke("live:subscribe", sub),
   onLiveCandle: on("live:candle"),
   onLiveQuote: on("live:quote"),
+  notify: (payload) => ipcRenderer.invoke("notify", payload),
+  serverInfo: () => ipcRenderer.invoke("server:info"),
 
   tvStatus: () => ipcRenderer.invoke("tv:status"),
   tvLogin: () => ipcRenderer.invoke("tv:login"),

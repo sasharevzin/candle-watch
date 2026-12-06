@@ -1,10 +1,11 @@
-const { app, BrowserWindow, ipcMain, dialog, Menu } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, Menu, Notification } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const store = require("./store");
 const providers = require("./providers");
 const tradingview = require("./tradingview");
 const { createLive } = require("./live");
+const { startWebServer } = require("./server");
 const updater = require("./updater");
 
 const DEFAULT_WATCHLIST = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "AAPL", "TSLA", "NVDA", "SPY"];
@@ -36,6 +37,7 @@ app.whenReady().then(() => {
   );
   ipcMain.handle("quotes", (_e, symbols) => providers.quotes(symbols));
   ipcMain.handle("details", (_e, symbol) => providers.symbolDetails(symbol));
+  ipcMain.handle("search", (_e, query) => providers.searchSymbols(query));
 
   ipcMain.handle("tv:status", () => tradingview.status());
   ipcMain.handle("tv:login", () => tradingview.login());
@@ -52,12 +54,23 @@ app.whenReady().then(() => {
     return tradingview.parseExport(fs.readFileSync(file, "utf8"), path.basename(file, path.extname(file)));
   });
 
+  let webServer = null;
   const live = createLive((channel, payload) => {
     for (const w of BrowserWindow.getAllWindows()) {
       if (!w.isDestroyed() && w.webContents.getURL().startsWith("file:")) w.webContents.send(channel, payload);
     }
+    if (webServer) webServer.broadcast(channel, payload);
   });
   ipcMain.handle("live:subscribe", (_e, sub) => live.subscribe(sub));
+  ipcMain.handle("notify", (_e, { title, body }) => {
+    if (Notification.isSupported()) new Notification({ title, body }).show();
+  });
+
+  if (process.env.CANDLE_WATCH_NO_SERVER !== "1") {
+    webServer = startWebServer({ stateFile: stateFile(), live });
+  }
+  ipcMain.handle("server:info", () => (webServer ? webServer.getInfo() : { port: null, urls: [] }));
+  app.on("before-quit", () => webServer && webServer.close());
 
   // The standard Mac menus, plus Check for Updates in the app menu
   Menu.setApplicationMenu(
